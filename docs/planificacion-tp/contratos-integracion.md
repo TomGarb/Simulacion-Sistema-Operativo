@@ -1,0 +1,118 @@
+# Contratos de integracion
+
+## Objetivo
+Unificar como se comunican los modulos para que la implementacion pueda dividirse por equipo sin redefinir payloads, ownership ni secuencias de handshake.
+
+## Reglas generales de contrato
+- Todo paquete lleva `opcode`, `origen` y `payload`.
+- Toda operacion asociada a un Proceso lleva `pid`.
+- Las operaciones sincronicamente bloqueantes deben responder con `OK`, `ERROR` o un payload tipado.
+- Los eventos asincronicos deben tener un opcode propio y no reutilizar respuestas sincronicas.
+- El formato binario concreto se implementa en `utils`, pero el contrato funcional se fija aqui.
+
+## Ownership de datos
+- `kernel_scheduler` es dueno del estado de planificacion del Proceso.
+- `kernel_memory` es dueno del contexto de ejecucion, tabla de segmentos y metadata de swap.
+- `cpu` es duena solo del contexto temporal mientras ejecuta.
+- `memory_stick` y `swap` no administran asignacion global; ejecutan lecturas y escrituras sobre offsets o bloques ya validados.
+- `io` no persiste estado del Proceso; solo ejecuta el trabajo pedido y reporta fin.
+
+## Handshakes obligatorios
+
+### Kernel Scheduler <-> Kernel Memory
+- `kernel_scheduler` inicia conexion saliente a `kernel_memory`.
+- `kernel_memory` responde identificacion y estado listo.
+- Debe quedar habilitado un canal para eventos asincronicos: `memoria_disponible`, `pedido_compactacion`, `corrupcion_memoria`.
+
+### CPU <-> Kernel Scheduler
+- La CPU se registra con `cpu_id`.
+- El scheduler marca CPU libre u ocupada.
+- Debe existir un canal para dispatch y otro para interrupciones, aunque ambos pueden multiplexarse sobre un mismo socket si `utils` lo abstrae.
+
+### CPU <-> Kernel Memory
+- La CPU se registra con `cpu_id`.
+- `kernel_memory` habilita operaciones de `obtener_contexto`, `actualizar_contexto` y `obtener_instruccion`.
+
+### CPU <-> Memory Stick
+- Cada `memory_stick` acepta conexiones de multiples CPUs.
+- La CPU debe conocer los sticks disponibles y sus rangos fisicos globales antes de ejecutar `MOV_IN`, `MOV_OUT` o `COPY_MEM`.
+
+### Kernel Memory <-> Memory Stick
+- El stick se conecta a `kernel_memory` informando `tamano`.
+- `kernel_memory` le asigna posicion en el espacio fisico global y mantiene la tabla de sticks conectados.
+
+### Kernel Memory <-> SWAP
+- `swap` se conecta a `kernel_memory` informando `block_size` y `swap_file_size`.
+- `kernel_memory` administra el mapa de bloques ocupados y libres.
+
+### IO <-> Kernel Scheduler
+- El modulo `io` se registra indicando `tipo = STDIN | STDOUT | SLEEP`.
+- El scheduler mantiene una cola por instancia o por tipo segun la estrategia elegida, pero el contrato externo es siempre una solicitud seguida de una finalizacion.
+
+## Operaciones publicas por enlace
+
+### Kernel Scheduler -> Kernel Memory
+- `crear_proceso(pid, path_script)`
+- `crear_segmento(pid, segmento_id, tamano)`
+- `eliminar_segmento(pid, segmento_id)`
+- `suspender_proceso(pid)`
+- `desuspender_proceso(pid)`
+- `finalizar_proceso(pid)`
+- `leer_memoria(pid, dir_logica, tamano)`
+- `escribir_memoria(pid, dir_logica, bytes)`
+- `confirmar_desalojo_para_compactacion()`
+
+### Kernel Memory -> Kernel Scheduler
+- `memoria_disponible()`
+- `pedido_compactacion(pid, segmento_id, tamano)`
+- `fin_compactacion()`
+- `corrupcion_memoria()`
+- `resultado_operacion_memoria(pid, estado, detalle)`
+
+### Kernel Scheduler -> CPU
+- `dispatch(pid)`
+- `interrumpir(pid, motivo)`
+
+### CPU -> Kernel Scheduler
+- `syscall(pid, tipo, parametros)`
+- `proceso_desalojado(pid, motivo)`
+- `proceso_finalizado(pid, motivo)`
+- `seg_fault(pid)`
+
+### CPU <-> Kernel Memory
+- `obtener_contexto(pid)`
+- `actualizar_contexto(pid, contexto)`
+- `obtener_instruccion(pid, pc)`
+
+### CPU <-> Memory Stick
+- `leer_fisico(stick_id, direccion_fisica_local, tamano)`
+- `escribir_fisico(stick_id, direccion_fisica_local, bytes)`
+
+### Kernel Memory <-> SWAP
+- `escribir_bloque(numero_bloque, bytes)`
+- `leer_bloque(numero_bloque)`
+
+### Kernel Scheduler <-> IO
+- `ejecutar_io(pid, tipo, parametros)`
+- `io_finalizada(pid, tipo, resultado)`
+
+## Motivos tipados que deben existir
+- Interrupcion CPU: `FIN_QUANTUM`, `DESALOJO_PRIORIDAD`, `COMPACTACION`.
+- Finalizacion de Proceso: `SUCCESS`, `SEG_FAULT`, `BSOD`, `ERROR_RECURSO`, `EXIT`.
+- Bloqueo: `IO`, `MUTEX`, `SUSPENSION_EN_CURSO`.
+- Resultado de memoria: `OK`, `OUT_OF_MEMORY`, `REQUIERE_COMPACTACION`, `ERROR`.
+
+## Reglas de secuencia importantes
+- Una syscall siempre vuelve primero al scheduler; la CPU nunca habla directo con IO ni con swap.
+- `STDIN` y `STDOUT` pasan por scheduler y luego por `kernel_memory` para la escritura o lectura logica.
+- Durante compactacion el scheduler no hace nuevos dispatch hasta recibir `fin_compactacion`.
+- `memory_stick` y `swap` nunca reciben un pedido si la direccion o bloque no fue validado antes por `kernel_memory` o CPU segun el caso.
+- La CPU actualiza contexto en `kernel_memory` cada vez que devuelve el control por syscall, interrupcion o fin de Proceso.
+
+## Casos de error a contemplar
+- Opcode invalido o payload inconsistente.
+- Desconexion de peer durante una operacion en curso.
+- Pedido de IO a una instancia inexistente.
+- Pedido de memoria con segmento o desplazamiento invalido.
+- Solicitud de compactacion concurrente con otra compactacion.
+- CPU que devuelve un `pid` distinto del que estaba ejecutando.
