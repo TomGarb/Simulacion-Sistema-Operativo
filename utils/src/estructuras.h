@@ -28,7 +28,7 @@ typedef enum {
     FIN_SEG_FAULT,
     FIN_BSOD,
     FIN_ERROR_RECURSO,
-    FIN_EXIT_SYSCALL
+    FIN_EXIT
 } t_motivo_finalizacion;
 
 typedef enum {

@@ -11,29 +11,48 @@ typedef enum
     OP_HANDSHAKE        = 0,
     OP_HANDSHAKE_OK     = 1,
     OP_HANDSHAKE_ERROR  = 2,
-    OP_CREACION_PROCESO = 10,
-    OP_CONTEXTO_GET     = 11,
-    OP_CONTEXTO_SET     = 12,
-    OP_FETCH            = 13,
-    OP_MEMORIA_LEER     = 20,
-    OP_MEMORIA_ESCRIBIR = 21,
-    OP_SEGMENTO_CREAR   = 22,
-    OP_SEGMENTO_LIBERAR = 23,
-    OP_COMPACTAR        = 24,
-    OP_SUSPENDER        = 25,
-    OP_DESSUSPENDER     = 26,
-    OP_FINALIZAR_PROC   = 27,
-    OP_IO_SLEEP         = 30,
-    OP_IO_STDIN         = 31,
-    OP_IO_STDOUT        = 32,
-    OP_IO_FIN           = 33,
-    OP_SWAP_LEER        = 40,
-    OP_SWAP_ESCRIBIR    = 41,
-    OP_DESALOJAR        = 50,
-    OP_COMPACTACION_FIN = 51,
-    OP_MEMORIA_NUEVA    = 52,
-    OP_MEMORIA_CORRUPTA = 53,
-    OP_EXIT             = 99
+
+    // Kernel Scheduler <-> Kernel Memory
+    OP_CREAR_PROCESO    = 10,
+    OP_CREAR_SEGMENTO   = 11,
+    OP_ELIMINAR_SEGMENTO = 12,
+    OP_SUSPENDER_PROCESO = 13,
+    OP_DESUSPENDER_PROCESO = 14,
+    OP_FINALIZAR_PROCESO = 15,
+    OP_LEER_MEMORIA     = 16,
+    OP_ESCRIBIR_MEMORIA = 17,
+    OP_CONFIRMAR_DESALOJO_COMPACTACION = 18,
+
+    OP_MEMORIA_DISPONIBLE = 20,
+    OP_PEDIDO_COMPACTACION = 21,
+    OP_FIN_COMPACTACION = 22,
+    OP_CORRUPCION_MEMORIA = 23,
+    OP_RESULTADO_OPERACION_MEMORIA = 24,
+
+    // Kernel Scheduler <-> CPU
+    OP_DISPATCH         = 30,
+    OP_INTERRUMPIR      = 31,
+    OP_SYSCALL          = 40,
+    OP_PROCESO_DESALOJADO = 41,
+    OP_PROCESO_FINALIZADO = 42,
+    OP_SEG_FAULT        = 43,
+
+    // CPU <-> Kernel Memory
+    OP_OBTENER_CONTEXTO = 50,
+    OP_ACTUALIZAR_CONTEXTO = 51,
+    OP_OBTENER_INSTRUCCION = 52,
+
+    // CPU <-> Memory Stick
+    OP_LEER_FISICO      = 60,
+    OP_ESCRIBIR_FISICO  = 61,
+
+    // Kernel Memory <-> SWAP
+    OP_ESCRIBIR_BLOQUE  = 70,
+    OP_LEER_BLOQUE      = 71,
+
+    // Kernel Scheduler <-> IO
+    OP_EJECUTAR_IO      = 80,
+    OP_IO_FINALIZADA    = 81
 } t_op_code;
 
 /* Info: Identificadores de módulo utilizados durante el handshake. */
