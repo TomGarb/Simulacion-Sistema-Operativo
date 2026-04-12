@@ -220,7 +220,11 @@ recibir_paquete(int socket_fd)
         return NULL;
     }
 
-    recv(socket_fd, &size, sizeof(uint32_t), MSG_WAITALL);
+    bytes = recv(socket_fd, &size, sizeof(uint32_t), MSG_WAITALL);
+    if (bytes <= 0)
+    {
+        return NULL;
+    }
 
     t_paquete *paquete        = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = (t_op_code)op;
@@ -230,7 +234,12 @@ recibir_paquete(int socket_fd)
 
     if (size > 0)
     {
-        recv(socket_fd, paquete->buffer->stream, size, MSG_WAITALL);
+        bytes = recv(socket_fd, paquete->buffer->stream, size, MSG_WAITALL);
+        if (bytes <= 0)
+        {
+            paquete_destruir(paquete);
+            return NULL;
+        }
     }
 
     return paquete;
