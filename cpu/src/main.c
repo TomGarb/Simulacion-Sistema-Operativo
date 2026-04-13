@@ -27,7 +27,7 @@ main(int argc, char *argv[])
     /* 4. Conectarse al Kernel Memory */
     conectar_memory();
 
-    log_info(logger, "CPU '%s' lista — esperando dispatch del Scheduler", cpu_id);
+    log_info(logger, "## CPU %s Conectada", cpu_id);
 
     /*
      * TODO (Check 2): bucle principal — esperar PID del Scheduler,

@@ -6,7 +6,7 @@
 - [x] Socket al Scheduler: conectar como cliente al Kernel Scheduler con handshake
 - [x] Socket al Memory: conectar como cliente al Kernel Memory con handshake
 - [ ] Socket a Memory Sticks: conectar a los sticks disponibles al arranque
-- [ ] Logs de conexión: implementar logs de debug para verificar conexiones *(parcial: hay log INFO de conexión exitosa)*
+- [x] Logs de conexión: log INFO `## CPU <ID> Conectada` al finalizar ambas conexiones
 
 ## Checkpoint 2 — CPU sin memoria real (23/05/2026)
 - [ ] Fetch: solicitar instrucción al Kernel Memory por PID + PC
@@ -41,3 +41,4 @@
 | 2026-04-13 | Lectura de config (LOG_LEVEL + identificador)| Completado en iteración previa                      |
 | 2026-04-13 | Socket al Scheduler (cliente + handshake)    | D-10 aplicada: falla → EXIT_FAILURE sin reintentos  |
 | 2026-04-13 | Socket al Memory (cliente + handshake)       | D-10 aplicada: falla → EXIT_FAILURE sin reintentos  |
+| 2026-04-13 | Log de conexión exitosa `## CPU <ID> Conectada` | Emitido en main.c tras conectar_scheduler() + conectar_memory() |
