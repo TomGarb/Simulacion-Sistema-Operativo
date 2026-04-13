@@ -1,48 +1,44 @@
-#include <stdio.h>
+#include "configuracion.h"
+#include "globals.h"
+#include "conexiones.h"
 #include <stdlib.h>
-#include <string.h>
+#include <unistd.h>
 
-#include <commons/config.h>
-#include <commons/log.h>
-
-#include <config_utils.h>
-
-int main(int argc, char *argv[]) {
-    if (argc < 3) {
+int
+main(int argc, char *argv[])
+{
+    if (argc < 3)
+    {
         fprintf(stderr, "Uso: %s [Archivo Config] [Identificador]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
-    const char *path_config  = argv[1];
-    const char *identificador = argv[2];
+    /* 1. Leer archivo de configuración */
+    inicializar_configuracion(argv[1]);
 
-    t_config *config = config_abrir(path_config);
-    if (config == NULL) {
-        fprintf(stderr, "Error: no se pudo abrir el archivo de configuración '%s'\n", path_config);
-        return EXIT_FAILURE;
-    }
+    /* 2. Inicializar logger y globals usando el identificador de instancia */
+    inicializar_globals(argv[2]);
 
-    char *log_level = config_get_string_value(config, "LOG_LEVEL");
-    if (log_level == NULL) {
-        fprintf(stderr, "Error: campo LOG_LEVEL no encontrado en '%s'\n", path_config);
-        config_destruir(config);
-        return EXIT_FAILURE;
-    }
+    log_info(logger, "CPU '%s' iniciando", cpu_id);
 
-    /* Nombre del módulo: "cpu_<ID>" → archivo de log: "cpu_<ID>.log" */
-    char nombre_modulo[64];
-    snprintf(nombre_modulo, sizeof(nombre_modulo), "cpu_%s", identificador);
+    /* 3. Conectarse al Kernel Scheduler (D-10: primero Scheduler, luego Memory) */
+    conectar_scheduler();
 
-    t_log *logger = logger_crear(nombre_modulo, log_level);
-    if (logger == NULL) {
-        fprintf(stderr, "Error: no se pudo crear el logger '%s.log'\n", nombre_modulo);
-        config_destruir(config);
-        return EXIT_FAILURE;
-    }
+    /* 4. Conectarse al Kernel Memory */
+    conectar_memory();
 
-    log_info(logger, "LOG_LEVEL: %s", log_level);
+    log_info(logger, "CPU '%s' lista — esperando dispatch del Scheduler", cpu_id);
 
-    logger_destruir(logger);
-    config_destruir(config);
+    /*
+     * TODO (Check 2): bucle principal — esperar PID del Scheduler,
+     *                 ejecutar ciclo de instrucción, repetir.
+     */
+
+    close(fd_scheduler);
+    close(fd_memory);
+
+    liberar_globals();
+    liberar_configuracion();
+
     return EXIT_SUCCESS;
 }
