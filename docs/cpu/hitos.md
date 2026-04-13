@@ -1,7 +1,7 @@
 # Registro de hitos — CPU
 
 ## Checkpoint 1 — Conexión inicial (18/04/2026)
-- [x] Setup del módulo: estructura de carpetas, Makefile, inclusión de `so-commons-library`
+- [x] Setup del módulo: estructura de carpetas, Makefile, inclusión de `so-commons-library` — archivo de log `cpu_<ID>.log` creado vía `inicializar_globals(argv[2])` (D-07)
 - [x] Lectura de config: parsear `LOG_LEVEL` e identificador usando commons
 - [x] Socket al Scheduler: conectar como cliente al Kernel Scheduler con handshake
 - [x] Socket al Memory: conectar como cliente al Kernel Memory con handshake
@@ -9,6 +9,12 @@
 - [x] Logs de conexión: log INFO `## CPU <ID> Conectada` al finalizar ambas conexiones
 
 ## Checkpoint 2 — CPU sin memoria real (23/05/2026)
+
+> **Dependencia bloqueante B-1:** Kernel Scheduler es stub. No envía `OP_DISPATCH`.
+> El bucle de la CPU puede codificarse pero no puede verificarse end-to-end hasta que el Scheduler implemente el dispatch.
+> Contrato de `dispatch(pid)` en `docs/planificacion-tp/contratos-integracion.md §Kernel Scheduler -> CPU`.
+
+- [x] Bucle bloqueante: `recibir_paquete(fd_scheduler)` + manejar `OP_DISPATCH` → extraer PID (stub: ciclo de instrucción pendiente Check 2)
 - [ ] Fetch: solicitar instrucción al Kernel Memory por PID + PC
 - [ ] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones
 - [ ] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`)
@@ -42,3 +48,5 @@
 | 2026-04-13 | Socket al Scheduler (cliente + handshake)    | D-10 aplicada: falla → EXIT_FAILURE sin reintentos  |
 | 2026-04-13 | Socket al Memory (cliente + handshake)       | D-10 aplicada: falla → EXIT_FAILURE sin reintentos  |
 | 2026-04-13 | Log de conexión exitosa `## CPU <ID> Conectada` | Emitido en main.c tras conectar_scheduler() + conectar_memory() |
+| 2026-04-13 | Archivo de log `cpu_<ID>.log` por identificador | Implementado en globals.c via logger_crear; D-07 activa |
+| 2026-04-13 | Bucle bloqueante esperando OP_DISPATCH           | main.c — bloquea en recv(); ciclo instrucción: TODO Check 2 |

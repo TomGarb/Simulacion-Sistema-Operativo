@@ -36,4 +36,4 @@
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).
 - **Justificación**: El helper `handshake_enviar` de utils solo admite `t_modulo`. No se modifica utils en este checkpoint para no romper otros módulos.
 - **Impacto**: `conexiones.c`, Kernel Scheduler, Kernel Memory.
-- **Estado**: Activa (revisable en Check 2)
+- **Estado**: Activa (Checkpoint 1). El registro con `cpu_id` se implementará en Check 2 como mensaje post-handshake separado (`OP_REGISTRO_CPU`), sin modificar `handshake_enviar` de utils. Esto no bloquea el bucle de dispatch: la CPU puede quedar esperando `OP_DISPATCH` en `fd_scheduler` sin haber enviado el `cpu_id` todavía.

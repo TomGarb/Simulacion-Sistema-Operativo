@@ -1,6 +1,7 @@
 #include "configuracion.h"
 #include "globals.h"
 #include "conexiones.h"
+#include <conexion.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -30,9 +31,34 @@ main(int argc, char *argv[])
     log_info(logger, "## CPU %s Conectada", cpu_id);
 
     /*
-     * TODO (Check 2): bucle principal — esperar PID del Scheduler,
-     *                 ejecutar ciclo de instrucción, repetir.
+     * Bucle principal: bloquea esperando OP_DISPATCH del Kernel Scheduler.
+     * recibir_paquete() usa MSG_WAITALL — no consume CPU mientras espera.
+     * Devuelve NULL si el Scheduler cierra la conexión → salida limpia.
+     *
+     * TODO (Check 2): implementar ciclo de instrucción dentro del case OP_DISPATCH.
+     * TODO (Check 2): implementar manejo de OP_INTERRUMPIR.
      */
+    t_paquete *paquete;
+    while ((paquete = recibir_paquete(fd_scheduler)) != NULL)
+    {
+        switch (paquete->codigo_operacion)
+        {
+            case OP_DISPATCH:
+            {
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid);
+                /* TODO (Check 2): ejecutar ciclo de instrucción con pid */
+                break;
+            }
+            default:
+                log_debug(logger, "Opcode inesperado: %d — ignorado",
+                          paquete->codigo_operacion);
+                break;
+        }
+        paquete_destruir(paquete);
+    }
+
+    log_info(logger, "Conexión con Kernel Scheduler cerrada — CPU terminando");
 
     close(fd_scheduler);
     close(fd_memory);
