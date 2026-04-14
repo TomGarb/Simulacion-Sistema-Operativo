@@ -41,6 +41,8 @@ typedef enum
     OP_OBTENER_CONTEXTO = 50,
     OP_ACTUALIZAR_CONTEXTO = 51,
     OP_OBTENER_INSTRUCCION = 52,
+    OP_OBTENER_STICKS   = 53,  // CPU solicita lista de Memory Sticks conectados
+    OP_LISTA_STICKS     = 54,  // Kernel Memory responde con lista de sticks
 
     // CPU <-> Memory Stick
     OP_LEER_FISICO      = 60,

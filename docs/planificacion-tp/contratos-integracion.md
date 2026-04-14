@@ -83,6 +83,7 @@ Unificar como se comunican los modulos para que la implementacion pueda dividirs
 - `obtener_contexto(pid)`
 - `actualizar_contexto(pid, contexto)`
 - `obtener_instruccion(pid, pc)`
+- `obtener_sticks()` — CPU envía `OP_OBTENER_STICKS` (sin payload); Kernel Memory responde con `OP_LISTA_STICKS` cuyo payload es: `uint32_t cantidad` seguido de `cantidad` entradas de `{uint32_t stick_id, uint32_t tamanio, string ip, string puerto}`. Kernel Memory debe implementar el handler de este opcode. (Decisión D-11 del módulo CPU)
 
 ### CPU <-> Memory Stick
 - `leer_fisico(stick_id, direccion_fisica_local, tamano)`

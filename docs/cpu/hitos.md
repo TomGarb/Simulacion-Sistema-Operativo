@@ -5,7 +5,7 @@
 - [x] Lectura de config: parsear `LOG_LEVEL` e identificador usando commons
 - [x] Socket al Scheduler: conectar como cliente al Kernel Scheduler con handshake
 - [x] Socket al Memory: conectar como cliente al Kernel Memory con handshake
-- [ ] Socket a Memory Sticks: conectar a los sticks disponibles al arranque
+- [x] Socket a Memory Sticks: conectar a los sticks disponibles al arranque
 - [x] Logs de conexión: log INFO `## CPU <ID> Conectada` al finalizar ambas conexiones
 
 ## Checkpoint 2 — CPU sin memoria real (23/05/2026)
@@ -50,3 +50,4 @@
 | 2026-04-13 | Log de conexión exitosa `## CPU <ID> Conectada` | Emitido en main.c tras conectar_scheduler() + conectar_memory() |
 | 2026-04-13 | Archivo de log `cpu_<ID>.log` por identificador | Implementado en globals.c via logger_crear; D-07 activa |
 | 2026-04-13 | Bucle bloqueante esperando OP_DISPATCH           | main.c — bloquea en recv(); ciclo instrucción: TODO Check 2 |
+| 2026-04-14 | Socket a Memory Sticks: conectar al arranque    | D-11: CPU consulta OP_OBTENER_STICKS a Kernel Memory; lista_sticks en globals |

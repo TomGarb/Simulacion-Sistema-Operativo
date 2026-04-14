@@ -4,11 +4,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-t_log *logger       = NULL;
-char  *cpu_id       = NULL;
-int    fd_scheduler = -1;
-int    fd_memory    = -1;
+t_log    *logger       = NULL;
+char     *cpu_id       = NULL;
+int       fd_scheduler = -1;
+int       fd_memory    = -1;
+t_list   *lista_sticks = NULL;
+
+/*
+ * destruir_stick_info — libera todos los recursos de un t_stick_info:
+ *                       cierra el socket, libera las strings ip y puerto.
+ *                       Usada como callback en list_destroy_and_destroy_elements.
+ */
+static void
+destruir_stick_info(void *elemento)
+{
+    t_stick_info *stick = (t_stick_info *)elemento;
+    if (stick->fd != -1)
+    {
+        close(stick->fd);
+    }
+    free(stick->ip);
+    free(stick->puerto);
+    free(stick);
+}
 
 void
 inicializar_globals(const char *id)
@@ -27,11 +47,25 @@ inicializar_globals(const char *id)
         free(cpu_id);
         exit(EXIT_FAILURE);
     }
+
+    lista_sticks = list_create();
+    if (lista_sticks == NULL)
+    {
+        fprintf(stderr, "Error: no se pudo crear lista_sticks\n");
+        logger_destruir(logger);
+        free(cpu_id);
+        exit(EXIT_FAILURE);
+    }
 }
 
 void
 liberar_globals(void)
 {
+    if (lista_sticks != NULL)
+    {
+        list_destroy_and_destroy_elements(lista_sticks, destruir_stick_info);
+        lista_sticks = NULL;
+    }
     free(cpu_id);
     logger_destruir(logger);
 }

@@ -28,6 +28,9 @@ main(int argc, char *argv[])
     /* 4. Conectarse al Kernel Memory */
     conectar_memory();
 
+    /* 5. Conectarse a los Memory Sticks disponibles al arranque (D-11) */
+    conectar_sticks();
+
     log_info(logger, "## CPU %s Conectada", cpu_id);
 
     /*
