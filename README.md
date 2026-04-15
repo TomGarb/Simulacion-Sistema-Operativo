@@ -15,6 +15,42 @@ make debug
 make install
 ```
 
+### Reproducción local del pipeline de CI
+
+El workflow de GitHub Actions está pensado para **Ubuntu/Linux**. Antes de
+probarlo localmente, instalá las dependencias del pipeline desde la raíz del
+repositorio:
+
+```bash
+bash scripts/ci/install-deps.sh
+```
+
+El pipeline comparte un único contrato de ejecución local/remota:
+
+```bash
+make ci-check
+```
+
+Ese target agrupa tres pasos determinísticos:
+
+- `make ci-unit`: ejecuta los tests reutilizables del proyecto (`utils`).
+- `make ci-build`: limpia y recompila los módulos soportados por CI.
+- `make ci-smoke`: valida fallos rápidos y controlados de los binarios sin
+  levantar escenarios distribuidos ni depender de un checkpoint puntual.
+
+Si querés depurar cada etapa por separado:
+
+```bash
+make ci-unit
+make ci-build
+make ci-smoke
+```
+
+> [!NOTE]
+> El instalador de CI también deja disponible una librería `libcspecs.a`
+> mínima y fija dentro del entorno Ubuntu para satisfacer el contrato actual de
+> `make test` de los módulos.
+
 ## Compilación y ejecución
 
 Cada módulo del proyecto se compila de forma independiente a través de un

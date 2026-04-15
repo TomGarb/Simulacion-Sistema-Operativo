@@ -1,0 +1,26 @@
+name: CI Health
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci-health:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          set -euo pipefail
+          bash scripts/ci/install-deps.sh
+
+      - name: Run checkpoint-agnostic CI health checks
+        run: |
+          set -euo pipefail
+          make ci-check

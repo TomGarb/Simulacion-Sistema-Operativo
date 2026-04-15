@@ -4,6 +4,9 @@
 # CLion files
 .idea/
 
+# Agent Teams Lite
+.atl/
+
 # Log files
 *.log
 
