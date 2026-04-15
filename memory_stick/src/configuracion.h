@@ -5,6 +5,7 @@
 
 typedef struct {
     char* LOG_LEVEL;
+    char* IP_ESCUCHA;
     char* PUERTO_ESCUCHA;
     char* IP_KERNEL_MEMORY;
     char* PUERTO_KERNEL_MEMORY;

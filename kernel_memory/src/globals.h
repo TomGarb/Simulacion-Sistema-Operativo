@@ -6,8 +6,18 @@
 #include <commons/collections/list.h>
 #include <pthread.h>
 #include "estructuras.h"
+#include <stdint.h>
+
+typedef struct {
+    uint32_t stick_id;
+    uint32_t tamanio;
+    char*    ip;
+    char*    puerto;
+    int      fd;
+} t_stick_km_info;
 
 extern t_log* logger;
+extern uint32_t next_stick_id;
 
 // Estructuras administrativas
 extern t_dictionary* dic_archivos_scripts;

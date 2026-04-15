@@ -88,6 +88,34 @@ void handler_cpu(int socket) {
                 paquete_destruir(resp_paq);
                 break;
             }
+            case OP_OBTENER_STICKS: {
+                pthread_mutex_lock(&mutex_list_sticks);
+                uint32_t cantidad = (uint32_t)list_size(list_sticks_conectados);
+
+                uint32_t buf_size = sizeof(uint32_t);
+                for (int i = 0; i < (int)cantidad; i++) {
+                    t_stick_km_info *s = list_get(list_sticks_conectados, i);
+                    buf_size += sizeof(uint32_t) * 2
+                              + sizeof(uint32_t) + strlen(s->ip)
+                              + sizeof(uint32_t) + strlen(s->puerto);
+                }
+
+                t_buffer *resp_buf = buffer_crear(buf_size);
+                buffer_agregar_uint32(resp_buf, cantidad);
+                for (int i = 0; i < (int)cantidad; i++) {
+                    t_stick_km_info *s = list_get(list_sticks_conectados, i);
+                    buffer_agregar_uint32(resp_buf, s->stick_id);
+                    buffer_agregar_uint32(resp_buf, s->tamanio);
+                    buffer_agregar_string(resp_buf, strlen(s->ip), s->ip);
+                    buffer_agregar_string(resp_buf, strlen(s->puerto), s->puerto);
+                }
+                pthread_mutex_unlock(&mutex_list_sticks);
+
+                t_paquete *resp_paq = paquete_crear(OP_LISTA_STICKS, resp_buf);
+                enviar_paquete(resp_paq, socket);
+                paquete_destruir(resp_paq);
+                break;
+            }
             default:
                 log_warning(logger, "Operacion desconocida de la CPU: %d", paquete->codigo_operacion);
                 break;

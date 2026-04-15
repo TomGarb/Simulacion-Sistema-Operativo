@@ -24,20 +24,49 @@ static void* atender_cliente_nuevo(void* arg) {
 
     switch (modulo) {
         case MODULO_KERNEL_SCHEDULER:
-            log_info(logger, "Conexion de Kernel Scheduler aceptada");
+            log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", socket_cliente);
             handler_scheduler(socket_cliente);
             break;
-        case MODULO_CPU:
-            log_info(logger, "Conexion de CPU aceptada");
+        case MODULO_CPU: {
+            t_paquete *id_paq = recibir_paquete(socket_cliente);
+            char *cpu_id_str = NULL;
+            if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+                uint32_t len;
+                cpu_id_str = buffer_leer_string(id_paq->buffer, &len);
+            }
+            log_info(logger, "## CPU %s Conectada", cpu_id_str ? cpu_id_str : "??");
+            free(cpu_id_str);
+            if (id_paq) paquete_destruir(id_paq);
             handler_cpu(socket_cliente);
             break;
-        case MODULO_MEMORY_STICK:
-            log_info(logger, "Conexion de Memory Stick aceptada");
-            // handler_stick(socket_cliente); // Para futuros checkpoints
+        }
+        case MODULO_MEMORY_STICK: {
+            t_paquete *id_paq = recibir_paquete(socket_cliente);
+            if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+                uint32_t tamanio = buffer_leer_uint32(id_paq->buffer);
+                uint32_t len_ip, len_puerto;
+                char *ip     = buffer_leer_string(id_paq->buffer, &len_ip);
+                char *puerto = buffer_leer_string(id_paq->buffer, &len_puerto);
+
+                t_stick_km_info *info = malloc(sizeof(t_stick_km_info));
+                pthread_mutex_lock(&mutex_list_sticks);
+                info->stick_id = next_stick_id++;
+                info->tamanio  = tamanio;
+                info->ip       = ip;
+                info->puerto   = puerto;
+                info->fd       = socket_cliente;
+                list_add(list_sticks_conectados, info);
+                pthread_mutex_unlock(&mutex_list_sticks);
+
+                log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
+            } else {
+                log_warning(logger, "Memory Stick no envio identificacion");
+            }
+            if (id_paq) paquete_destruir(id_paq);
             break;
+        }
         case MODULO_SWAP:
-            log_info(logger, "Conexion de SWAP aceptada");
-            // handler_swap(socket_cliente); // Para futuros checkpoints
+            log_info(logger, "## SWAP Conectado");
             break;
         default:
             log_warning(logger, "Modulo desconocido conectado: %d", id_modulo);

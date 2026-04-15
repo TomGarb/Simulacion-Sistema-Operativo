@@ -35,6 +35,20 @@ conectar_kernel_memory(void)
         exit(EXIT_FAILURE);
     }
 
+    t_buffer *id_buf = buffer_crear(
+        sizeof(uint32_t)
+        + sizeof(uint32_t) + strlen(memory_stick_config.IP_ESCUCHA)
+        + sizeof(uint32_t) + strlen(memory_stick_config.PUERTO_ESCUCHA)
+    );
+    buffer_agregar_uint32(id_buf, tamanio_memoria);
+    buffer_agregar_string(id_buf, strlen(memory_stick_config.IP_ESCUCHA),
+                          memory_stick_config.IP_ESCUCHA);
+    buffer_agregar_string(id_buf, strlen(memory_stick_config.PUERTO_ESCUCHA),
+                          memory_stick_config.PUERTO_ESCUCHA);
+    t_paquete *id_paq = paquete_crear(OP_IDENTIFICACION, id_buf);
+    enviar_paquete(id_paq, fd_kernel_memory);
+    paquete_destruir(id_paq);
+
     log_info(logger, "## Conectado a Kernel Memory");
 }
 

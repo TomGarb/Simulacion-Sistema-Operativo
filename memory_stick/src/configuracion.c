@@ -31,6 +31,7 @@ inicializar_configuracion(const char *config_path)
     }
 
     memory_stick_config.LOG_LEVEL           = campo_obligatorio(cfg, "LOG_LEVEL",           config_path);
+    memory_stick_config.IP_ESCUCHA         = campo_obligatorio(cfg, "IP_ESCUCHA",         config_path);
     memory_stick_config.PUERTO_ESCUCHA      = campo_obligatorio(cfg, "PUERTO_ESCUCHA",      config_path);
     memory_stick_config.IP_KERNEL_MEMORY    = campo_obligatorio(cfg, "IP_KERNEL_MEMORY",    config_path);
     memory_stick_config.PUERTO_KERNEL_MEMORY = campo_obligatorio(cfg, "PUERTO_KERNEL_MEMORY", config_path);
@@ -43,6 +44,7 @@ void
 liberar_configuracion(void)
 {
     free(memory_stick_config.LOG_LEVEL);
+    free(memory_stick_config.IP_ESCUCHA);
     free(memory_stick_config.PUERTO_ESCUCHA);
     free(memory_stick_config.IP_KERNEL_MEMORY);
     free(memory_stick_config.PUERTO_KERNEL_MEMORY);

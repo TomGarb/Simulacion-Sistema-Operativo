@@ -54,7 +54,10 @@ typedef enum
 
     // Kernel Scheduler <-> IO
     OP_EJECUTAR_IO      = 80,
-    OP_IO_FINALIZADA    = 81
+    OP_IO_FINALIZADA    = 81,
+
+    // Presentacion post-handshake
+    OP_IDENTIFICACION   = 90
 } t_op_code;
 
 /* Info: Identificadores de módulo utilizados durante el handshake. */
