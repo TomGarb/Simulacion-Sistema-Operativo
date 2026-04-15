@@ -8,7 +8,7 @@ MEMORY_STICK_CONFIG="${REPO_ROOT}/scripts/ci/fixtures/memory_stick-smoke.config"
 SMOKE_TARGETS=("$@")
 
 if [[ ${#SMOKE_TARGETS[@]} -eq 0 ]]; then
-  SMOKE_TARGETS=(cpu io kernel_memory kernel_scheduler memory_stick swap)
+  SMOKE_TARGETS=(utils cpu io kernel_memory kernel_scheduler memory_stick swap)
 fi
 
 assert_binary_exists() {
@@ -16,6 +16,15 @@ assert_binary_exists() {
 
   if [[ ! -x "${binary_path}" ]]; then
     echo "Missing binary: ${binary_path}" >&2
+    return 1
+  fi
+}
+
+assert_file_exists() {
+  local file_path="$1"
+
+  if [[ ! -f "${file_path}" ]]; then
+    echo "Missing file: ${file_path}" >&2
     return 1
   fi
 }
@@ -46,6 +55,10 @@ run_target() {
   local target="$1"
 
   case "${target}" in
+    utils)
+      assert_file_exists "${REPO_ROOT}/utils/lib/libutils.a"
+      echo "PASS utils-library-built"
+      ;;
     cpu)
       assert_binary_exists "${REPO_ROOT}/cpu/bin/cpu"
       run_expected_failure "cpu-missing-args" "${REPO_ROOT}/cpu/bin/cpu"

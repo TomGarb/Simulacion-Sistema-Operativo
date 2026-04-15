@@ -50,6 +50,7 @@ TESTS_DIR=tests
 # Set test prerrequisites
 TESTS_C += $(shell find $(TESTS_DIR)/ -iname "*.c" 2> /dev/null)
 TESTS_H += $(shell find $(TESTS_DIR)/ -iname "*.h" 2> /dev/null)
+TESTS_PRESENT = $(if $(strip $(TESTS_C)),yes,no)
 
 # Set test intermediate objects
 TEST_OBJS = $(filter-out $(TEST_EXCLUDE), $(TESTS_C)) $(patsubst src/%.c,obj/%.o,$(filter-out $(TEST_EXCLUDE), $(SRCS_C)))
@@ -68,9 +69,28 @@ debug: $(OUT)
 release: CFLAGS = $(CRELEASE)
 release: $(OUT)
 
-.PHONY: test
-test: CFLAGS = $(CDEBUG)
-test: $(TEST)
+.PHONY: test-build
+test-build: CFLAGS = $(CDEBUG)
+
+ifeq ($(TESTS_PRESENT),yes)
+test-build: $(TEST)
+else
+test-build:
+	@printf '[SKIP] %s: no tests found\n' "$(NAME)"
+endif
+
+.PHONY: test-run
+ifeq ($(TESTS_PRESENT),yes)
+test-run: test-build
+	@./$(TEST)
+else
+test-run:
+	@printf '[SKIP] %s: no tests found\n' "$(NAME)"
+endif
+
+.PHONY: test test-ci
+test: test-run
+test-ci: test-run
 
 .PHONY: clean
 clean:
@@ -78,10 +98,12 @@ clean:
 	-for dir in $(SHARED_LIBPATHS) $(STATIC_LIBPATHS); do $(MAKE) -C $$dir clean; done
 
 $(OUT): $(OBJS) | $(dir $(OUT))
+	@mkdir -p "$(dir $@)"
 	$(call compile_out)
 
 $(TEST): $(TEST_OBJS) $(DEPS) | $(dir $(TEST))
-	$(CC) $(CFLAGS) -o "$@" $^ $(IDIRS:%=-I%) $(LIBDIRS:%=-L%) $(RUNDIRS:%=-Wl,-rpath,%) $(LIBS:%=-l%) -lcspecs
+	@mkdir -p "$(dir $@)"
+	$(CC) $(CFLAGS) -o "$@" $^ $(IDIRS:%=-I%) $(LIBDIRS:%=-L%) $(RUNDIRS:%=-Wl,-rpath,%) $(LIBS:%=-l%)
 
 obj/%.o: src/%.c $(SRCS_H) $(DEPS) | $(dir $(OBJS))
 	$(call compile_objs)
