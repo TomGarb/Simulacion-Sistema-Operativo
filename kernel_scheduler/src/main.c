@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static bool validar_argumentos(int argc, char *argv[])
 {
@@ -57,8 +58,17 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    /* Checkpoint 1 boundary: PID 0 queda diferido hasta confirmar si puede
-     * reutilizarse OP_CREAR_PROCESO sin ampliar el alcance del bootstrap. */
+    uint32_t pid_inicial = 0;
+    uint32_t len_path = strlen(ruta_proceso_inicial);
+    t_buffer *buf_pid0 = buffer_crear(sizeof(uint32_t) + sizeof(uint32_t) + len_path);
+    buffer_agregar_uint32(buf_pid0, pid_inicial);
+    buffer_agregar_string(buf_pid0, len_path, ruta_proceso_inicial);
+    t_paquete *paq_pid0 = paquete_crear(OP_CREAR_PROCESO, buf_pid0);
+    enviar_paquete(paq_pid0, fd_kernel_memory);
+    paquete_destruir(paq_pid0);
+
+    log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", pid_inicial);
+
     esperar_servidor_scheduler();
 
     liberar_globals();

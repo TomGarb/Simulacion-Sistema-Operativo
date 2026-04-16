@@ -6,6 +6,10 @@
 t_log* logger;
 uint32_t next_stick_id = 0;
 
+int fd_swap = -1;
+uint32_t swap_block_size = 0;
+uint32_t swap_total_size = 0;
+
 t_dictionary* dic_archivos_scripts;
 t_dictionary* dic_contextos;
 t_dictionary* dic_tablas_segmentos;

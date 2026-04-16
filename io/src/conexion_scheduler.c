@@ -3,6 +3,7 @@
 #include "globals.h"
 #include "operaciones_io.h"
 #include "conexion.h"
+#include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
 
@@ -24,6 +25,12 @@ void conectar_y_atender_scheduler(void)
         close(fd_scheduler);
         exit(EXIT_FAILURE);
     }
+
+    t_buffer *id_buf = buffer_crear(sizeof(uint32_t) + strlen(tipo_io));
+    buffer_agregar_string(id_buf, strlen(tipo_io), tipo_io);
+    t_paquete *id_paq = paquete_crear(OP_IDENTIFICACION, id_buf);
+    enviar_paquete(id_paq, fd_scheduler);
+    paquete_destruir(id_paq);
 
     log_info(logger, "## Conectado a Kernel Scheduler");
 

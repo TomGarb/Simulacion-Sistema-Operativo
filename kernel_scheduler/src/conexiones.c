@@ -168,10 +168,9 @@ static t_peer_registrado manejar_io(int fd_cliente)
         log_warning(logger, "IO fd=%d sin identificacion de tipo; registrada como IO_UNKNOWN", fd_cliente);
     }
 
-    if (peer_registry_add_io(peer_registry,
-                             fd_cliente,
-                             tipo,
-                             nombre != NULL ? nombre : peer_registry_io_type_name(tipo)) == NULL)
+    const char *nombre_tipo = nombre != NULL ? nombre : peer_registry_io_type_name(tipo);
+
+    if (peer_registry_add_io(peer_registry, fd_cliente, tipo, nombre_tipo) == NULL)
     {
         log_error(logger, "No se pudo registrar la IO fd=%d", fd_cliente);
         if (identificacion != NULL)
@@ -182,6 +181,8 @@ static t_peer_registrado manejar_io(int fd_cliente)
         close(fd_cliente);
         return (t_peer_registrado) {0};
     }
+
+    log_info(logger, "## IO %s Conectada", nombre_tipo);
 
     if (identificacion != NULL)
     {

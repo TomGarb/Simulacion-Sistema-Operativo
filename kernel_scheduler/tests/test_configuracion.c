@@ -39,7 +39,7 @@ int run_test_configuracion(void)
         "PLANIFICATION_ALGORITHM=FIFO\n"
         "QUEUES_ALGORITHMS=FIFO\n"
         "RR_QUANTUM=2\n"
-        "QUEUE_PREEMPTION=1\n"
+        "QUEUE_PREEMPTION=TRUE\n"
         "SUSPENSION_TIMEOUT=250\n"
         "IP_KERNEL_MEMORY=127.0.0.1\n"
         "PUERTO_KERNEL_MEMORY=8001\n"
@@ -51,7 +51,7 @@ int run_test_configuracion(void)
         "PLANIFICATION_ALGORITHM=FIFO\n"
         "QUEUES_ALGORITHMS=FIFO\n"
         "RR_QUANTUM=2\n"
-        "QUEUE_PREEMPTION=1\n"
+        "QUEUE_PREEMPTION=TRUE\n"
         "SUSPENSION_TIMEOUT=250\n"
         "IP_KERNEL_MEMORY=127.0.0.1\n"
         "PUERTO_KERNEL_MEMORY=8001\n";
@@ -61,7 +61,7 @@ int run_test_configuracion(void)
         "PLANIFICATION_ALGORITHM=FIFO\n"
         "QUEUES_ALGORITHMS=FIFO\n"
         "RR_QUANTUM=2\n"
-        "QUEUE_PREEMPTION=1\n"
+        "QUEUE_PREEMPTION=TRUE\n"
         "SUSPENSION_TIMEOUT=250\n"
         "PUERTO_KERNEL_MEMORY=8001\n"
         "PUERTO_ESCUCHA=8003\n";
@@ -71,7 +71,7 @@ int run_test_configuracion(void)
         "PLANIFICATION_ALGORITHM=FIFO\n"
         "QUEUES_ALGORITHMS=FIFO\n"
         "RR_QUANTUM=2\n"
-        "QUEUE_PREEMPTION=1\n"
+        "QUEUE_PREEMPTION=TRUE\n"
         "SUSPENSION_TIMEOUT=250\n"
         "IP_KERNEL_MEMORY=127.0.0.1\n"
         "PUERTO_ESCUCHA=8003\n";

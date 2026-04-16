@@ -78,7 +78,7 @@ void handler_cpu(int socket) {
                 }
                 pthread_mutex_unlock(&mutex_dic_archivos_scripts);
 
-                log_info(logger, "Instruccion obtenida (PID %u): %s", pid, instruccion); // Log obligatorio
+                log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", pid, pc, instruccion);
 
                 t_buffer* resp_buf = buffer_crear(sizeof(uint32_t) + strlen(instruccion));
                 buffer_agregar_string(resp_buf, strlen(instruccion), (char*)instruccion);

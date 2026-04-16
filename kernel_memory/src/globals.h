@@ -19,6 +19,10 @@ typedef struct {
 extern t_log* logger;
 extern uint32_t next_stick_id;
 
+extern int fd_swap;
+extern uint32_t swap_block_size;
+extern uint32_t swap_total_size;
+
 // Estructuras administrativas
 extern t_dictionary* dic_archivos_scripts;
 extern t_dictionary* dic_contextos;

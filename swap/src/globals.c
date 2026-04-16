@@ -30,6 +30,13 @@ inicializar_globals(void)
         exit(EXIT_FAILURE);
     }
 
+    if (ftruncate(swap_file_fd, swap_file_size) == -1)
+    {
+        log_error(logger, "No se pudo dimensionar archivo de swap a %u bytes", swap_file_size);
+        close(swap_file_fd);
+        exit(EXIT_FAILURE);
+    }
+
     log_info(logger, "Archivo de SWAP inicializado: %s (tamaño: %u bytes, bloque: %u bytes)", 
              swap_config.SWAP_FILE_PATH, swap_file_size, block_size);
 }

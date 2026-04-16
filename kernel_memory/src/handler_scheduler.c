@@ -26,7 +26,7 @@ void handler_scheduler(int socket) {
                 char path_absoluto[512];
                 snprintf(path_absoluto, sizeof(path_absoluto), "%s/%s", memoria_config.SCRIPTS_BASEPATH, script_path_rel);
                 
-                log_info(logger, "Proceso creado (PID: %d)", pid); // Log obligatorio
+                log_info(logger, "## PID: %u - Proceso Creado", pid);
 
                 t_list* lineas_script = list_create();
                 FILE* file = fopen(path_absoluto, "r");

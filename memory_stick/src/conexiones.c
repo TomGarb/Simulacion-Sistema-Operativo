@@ -69,9 +69,15 @@ static void* atender_cpu(void* arg)
 
     if (modulo == MODULO_CPU)
     {
-        /* TODO: Extraer el ID de la CPU desde paquete adicional post-handshake.
-         * Por ahora usamos el fd del socket como identificador temporal. */
-        log_info(logger, "## CPU %d Conectada", socket_cliente);
+        char *cpu_id_str = NULL;
+        t_paquete *id_paq = recibir_paquete(socket_cliente);
+        if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+            uint32_t len;
+            cpu_id_str = buffer_leer_string(id_paq->buffer, &len);
+        }
+        log_info(logger, "## CPU %s Conectada", cpu_id_str ? cpu_id_str : "??");
+        free(cpu_id_str);
+        if (id_paq) paquete_destruir(id_paq);
 
         t_paquete *paquete;
         while ((paquete = recibir_paquete(socket_cliente)) != NULL)

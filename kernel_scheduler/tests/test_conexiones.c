@@ -122,7 +122,7 @@ static void reset_scheduler_config(const char *memory_port, const char *listen_p
     scheduler_config.PLANIFICATION_ALGORITHM = strdup("FIFO");
     scheduler_config.QUEUES_ALGORITHMS = strdup("FIFO");
     scheduler_config.RR_QUANTUM = 1;
-    scheduler_config.QUEUE_PREEMPTION = 0;
+    scheduler_config.QUEUE_PREEMPTION = false;
     scheduler_config.SUSPENSION_TIMEOUT = 100;
     scheduler_config.IP_KERNEL_MEMORY = strdup("127.0.0.1");
     scheduler_config.PUERTO_KERNEL_MEMORY = strdup(memory_port);

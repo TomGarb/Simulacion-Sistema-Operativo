@@ -146,6 +146,12 @@ conectar_sticks(void)
             continue;
         }
 
+        t_buffer *id_buf_stick = buffer_crear(sizeof(uint32_t) + strlen(cpu_id));
+        buffer_agregar_string(id_buf_stick, strlen(cpu_id), cpu_id);
+        t_paquete *id_paq_stick = paquete_crear(OP_IDENTIFICACION, id_buf_stick);
+        enviar_paquete(id_paq_stick, fd_stick);
+        paquete_destruir(id_paq_stick);
+
         t_stick_info *stick = malloc(sizeof(t_stick_info));
         stick->stick_id    = stick_id;
         stick->tamanio     = tamanio;

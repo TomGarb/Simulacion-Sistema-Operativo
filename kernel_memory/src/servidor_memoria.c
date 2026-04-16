@@ -65,9 +65,21 @@ static void* atender_cliente_nuevo(void* arg) {
             if (id_paq) paquete_destruir(id_paq);
             break;
         }
-        case MODULO_SWAP:
-            log_info(logger, "## SWAP Conectado");
+        case MODULO_SWAP: {
+            t_paquete *id_paq = recibir_paquete(socket_cliente);
+            if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+                swap_block_size = buffer_leer_uint32(id_paq->buffer);
+                swap_total_size = buffer_leer_uint32(id_paq->buffer);
+                fd_swap = socket_cliente;
+                log_info(logger, "## SWAP Conectado (bloques: %u bytes, total: %u bytes)",
+                         swap_block_size, swap_total_size);
+            } else {
+                log_warning(logger, "SWAP no envio identificacion");
+                fd_swap = socket_cliente;
+            }
+            if (id_paq) paquete_destruir(id_paq);
             break;
+        }
         default:
             log_warning(logger, "Modulo desconocido conectado: %d", id_modulo);
             close(socket_cliente);

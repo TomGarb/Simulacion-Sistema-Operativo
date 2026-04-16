@@ -86,7 +86,8 @@ bool inicializar_configuracion(const char *config_path)
     scheduler_config.PLANIFICATION_ALGORITHM = duplicar_campo_string(cfg, "PLANIFICATION_ALGORITHM");
     scheduler_config.QUEUES_ALGORITHMS = duplicar_campo_string(cfg, "QUEUES_ALGORITHMS");
     scheduler_config.RR_QUANTUM = (uint32_t) config_get_int_value(cfg, "RR_QUANTUM");
-    scheduler_config.QUEUE_PREEMPTION = (uint32_t) config_get_int_value(cfg, "QUEUE_PREEMPTION");
+    char *preemption_str = config_get_string_value(cfg, "QUEUE_PREEMPTION");
+    scheduler_config.QUEUE_PREEMPTION = (preemption_str != NULL && strcmp(preemption_str, "TRUE") == 0);
     scheduler_config.SUSPENSION_TIMEOUT = (uint32_t) config_get_int_value(cfg, "SUSPENSION_TIMEOUT");
     scheduler_config.IP_KERNEL_MEMORY = duplicar_campo_string(cfg, "IP_KERNEL_MEMORY");
     scheduler_config.PUERTO_KERNEL_MEMORY = duplicar_campo_string(cfg, "PUERTO_KERNEL_MEMORY");

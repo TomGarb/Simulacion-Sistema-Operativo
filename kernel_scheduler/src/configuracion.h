@@ -11,7 +11,7 @@ typedef struct
     char *PLANIFICATION_ALGORITHM;
     char *QUEUES_ALGORITHMS;
     uint32_t RR_QUANTUM;
-    uint32_t QUEUE_PREEMPTION;
+    bool QUEUE_PREEMPTION;
     uint32_t SUSPENSION_TIMEOUT;
     char *IP_KERNEL_MEMORY;
     char *PUERTO_KERNEL_MEMORY;
