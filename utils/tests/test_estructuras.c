@@ -5,7 +5,7 @@
 
 static uint32_t contexto_serializado_size(void)
 {
-    return (sizeof(uint32_t) * 8u) + (sizeof(uint8_t) * 4u);
+    return (sizeof(uint32_t) * 9u) + (sizeof(uint8_t) * 4u);
 }
 
 static void cargar_registros(t_contexto *contexto)
