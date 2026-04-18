@@ -15,6 +15,7 @@
 > Contrato de `dispatch(pid)` en `docs/planificacion-tp/contratos-integracion.md §Kernel Scheduler -> CPU`.
 
 - [x] Bucle bloqueante: `recibir_paquete(fd_scheduler)` + manejar `OP_DISPATCH` → extraer PID (stub: ciclo de instrucción pendiente Check 2)
+- [x] Definir `t_segmento` y `t_cpu_context` con todos los registros y tabla de segmentos (D-04,D-05)
 - [ ] Fetch: solicitar instrucción al Kernel Memory por PID + PC
 - [ ] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones
 - [ ] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`)
@@ -51,3 +52,4 @@
 | 2026-04-13 | Archivo de log `cpu_<ID>.log` por identificador | Implementado en globals.c via logger_crear; D-07 activa |
 | 2026-04-13 | Bucle bloqueante esperando OP_DISPATCH           | main.c — bloquea en recv(); ciclo instrucción: TODO Check 2 |
 | 2026-04-14 | Socket a Memory Sticks: conectar al arranque    | D-11: CPU consulta OP_OBTENER_STICKS a Kernel Memory; lista_sticks en globals |
+| 2026-04-18 | `t_segmento` y `t_cpu_context` (contexto.h/c)  | D-04 + D-05: registros ESPECIFICADOS + tabla_segmentos como t_list*          |

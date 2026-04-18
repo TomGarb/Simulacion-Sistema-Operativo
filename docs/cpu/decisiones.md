@@ -40,6 +40,24 @@
 
 ---
 
+### D-04 — Estructura del contexto de ejecución (`t_cpu_context`)
+- **Fecha**: 18-04-2026
+- **Decisión**: El contexto de ejecución se representa como un `struct t_cpu_context` que agrupa los once registros especificados por el enunciado y un puntero a `t_list` con las entradas de la tabla de segmentos. Los nombres de campo son idénticos al nombre del registro en minúscula (`pc`, `ax`, `bx`, `cx`, `dx`, `eax`, `ebx`, `ecx`, `edx`, `si`, `di`). La lista de segmentos se llama `tabla_segmentos`.
+- **Justificación**: Agrupar contexto + tabla en un solo struct facilita el paso de contexto como parámetro único en `actualizar_contexto` / `obtener_contexto` (contratos-integracion §CPU↔Kernel Memory) y su serialización en un único paquete. El SDD §3 recomienda explícitamente este enfoque.
+- **Impacto**: `contexto.h`, `contexto.c`, serialización CPU↔Kernel Memory (Check 2), gestión de contexto en `main.c`.
+- **Estado**: Activa
+
+---
+
+### D-05 — Representación interna de la tabla de segmentos
+- **Fecha**: 18-04-2026
+- **Decisión**: La tabla de segmentos dentro de `t_cpu_context` es una `t_list*` de punteros a `t_segmento`. Cada `t_segmento` contiene: `id` (uint32_t), `base` (uint32_t, dirección física de inicio), `limite` (uint32_t, tamaño del segmento en bytes). La lista es dinámica y no tiene tamaño fijo porque el número de segmentos por proceso varía durante la ejecución (MEM_ALLOC / MEM_FREE).
+- **Justificación**: `t_list` de `so-commons-library` evita reimplementar estructuras dinámicas. El array fijo requeriría un tamaño máximo arbitrario o gestión manual de realloc. La lista es consistente con el modelo de Kernel Memory (segmentos se crean y destruyen en vida del proceso). La búsqueda por `id` es O(n) pero el número de segmentos activos es pequeño en las pruebas del TP. Si se requiere mayor performance, la decisión puede revisarse en Checkpoint 3.
+- **Impacto**: `contexto.h`, `contexto.c`, serialización de tabla de segmentos en Check 2, MMU en Check 3.
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).
