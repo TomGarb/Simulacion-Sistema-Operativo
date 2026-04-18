@@ -1,8 +1,8 @@
-#include "handler_cpu.h"
-#include "globals.h"
-#include "conexion.h"
-#include "estructuras.h"
-#include "configuracion.h"
+#include "./handler_cpu.h"
+#include "./globals.h"
+#include "../../utils/src/conexion.h"
+#include "../../utils/src/estructuras.h"
+#include "./configuracion.h"
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +25,26 @@ void handler_cpu(int socket) {
 
                 pthread_mutex_lock(&mutex_dic_contextos);
                 t_contexto* ctx = (t_contexto*) dictionary_get(dic_contextos, str_pid);
-                t_buffer* resp_buf = buffer_crear(sizeof(t_contexto));
+                
+                pthread_mutex_lock(&mutex_dic_tablas_segmentos);
+                t_list* global_segs = (t_list*) dictionary_get(dic_tablas_segmentos, str_pid);
+                
+                if (ctx && global_segs) {
+                    list_clean_and_destroy_elements(ctx->tabla_segmentos, free);
+                    for (int i = 0; i < list_size(global_segs); i++) {
+                        t_segmento* original = list_get(global_segs, i);
+                        t_segmento* copy = malloc(sizeof(t_segmento));
+                        *copy = *original;
+                        list_add(ctx->tabla_segmentos, copy);
+                    }
+                }
+
+                uint32_t buf_size = 40; // 36 registers/pid + 4 cant_seg
+                if (ctx) {
+                    buf_size += list_size(ctx->tabla_segmentos) * 12;
+                }
+                t_buffer* resp_buf = buffer_crear(buf_size);
+
                 if (ctx) {
                     buffer_agregar_contexto(resp_buf, ctx);
                 } else {
@@ -33,6 +52,8 @@ void handler_cpu(int socket) {
                     buffer_agregar_contexto(resp_buf, empty_ctx);
                     contexto_destruir(empty_ctx);
                 }
+                
+                pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
                 pthread_mutex_unlock(&mutex_dic_contextos);
 
                 t_paquete* resp_paq = paquete_crear(OP_OBTENER_CONTEXTO, resp_buf);

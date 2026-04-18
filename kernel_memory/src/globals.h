@@ -5,7 +5,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 #include <pthread.h>
-#include "estructuras.h"
+#include "../../utils/src/estructuras.h"
 #include <stdint.h>
 
 typedef struct {

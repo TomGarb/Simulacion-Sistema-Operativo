@@ -1,4 +1,4 @@
-#include "conexion.h"
+#include "./conexion.h"
  
 #include <stdlib.h>
 #include <string.h>

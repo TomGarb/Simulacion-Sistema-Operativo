@@ -1,4 +1,4 @@
-#include "estructuras.h"
+#include "../src/estructuras.h"
 
 #include <assert.h>
 #include <stdint.h>

@@ -1,8 +1,8 @@
-#include "handler_scheduler.h"
-#include "globals.h"
-#include "conexion.h"
-#include "estructuras.h"
-#include "configuracion.h"
+#include "./handler_scheduler.h"
+#include "./globals.h"
+#include "../../utils/src/conexion.h"
+#include "../../utils/src/estructuras.h"
+#include "./configuracion.h"
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,6 +80,35 @@ void handler_scheduler(int socket) {
                 if (segs) list_destroy_and_destroy_elements(segs, free);
                 pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
 
+                break;
+            }
+            case OP_LEER_MEMORIA: {
+                // Mock Check 2
+                t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
+                buffer_agregar_uint32(resp_buf, MEM_OK);
+                t_paquete* resp_paq = paquete_crear(OP_RESULTADO_OPERACION_MEMORIA, resp_buf);
+                enviar_paquete(resp_paq, socket);
+                paquete_destruir(resp_paq);
+                break;
+            }
+            case OP_ESCRIBIR_MEMORIA:
+            case OP_CREAR_SEGMENTO:
+            case OP_ELIMINAR_SEGMENTO: {
+                // Mock Check 2
+                t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
+                buffer_agregar_uint32(resp_buf, MEM_OK);
+                t_paquete* resp_paq = paquete_crear(OP_RESULTADO_OPERACION_MEMORIA, resp_buf);
+                enviar_paquete(resp_paq, socket);
+                paquete_destruir(resp_paq);
+                break;
+            }
+            case OP_MEMORIA_DISPONIBLE: {
+                // Mock Check 2: Devolver valor fijo de espacio libre
+                t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
+                buffer_agregar_uint32(resp_buf, 512000); 
+                t_paquete* resp_paq = paquete_crear(OP_MEMORIA_DISPONIBLE, resp_buf);
+                enviar_paquete(resp_paq, socket);
+                paquete_destruir(resp_paq);
                 break;
             }
             default:
