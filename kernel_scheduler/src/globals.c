@@ -8,20 +8,24 @@
 
 char *ruta_proceso_inicial = NULL;
 int fd_escucha_scheduler = -1;
+int fd_kernel_memory = -1;
 pthread_t hilo_aceptacion_scheduler;
 bool hilo_aceptacion_iniciado = false;
 bool servidor_scheduler_activo = false;
 pthread_mutex_t mutex_shutdown_scheduler;
 t_peer_registry *peer_registry = NULL;
 
+t_log* logger = NULL;
+int    fd_kernel_scheduler = -1;
+
 bool inicializar_globals(const char *initial_process_path)
 {
-    if (inicializar_logger_modulo("KERNEL_SCHEDULER", scheduler_config.LOG_LEVEL) == NULL)
-    {
-        return false;
-    }
+    logger = logger_crear("KERNEL_SCHEDULER", scheduler_config.LOG_LEVEL);
+    if (logger == NULL) {
+        fprintf(stderr, "Error fatal: no se pudo crear el logger de KERNEL_SCHEDULER\n");
+        exit(EXIT_FAILURE);
+}
 
-    inicializar_fd_kernel_memory();
     fd_escucha_scheduler = -1;
     ruta_proceso_inicial = strdup(initial_process_path);
     peer_registry = peer_registry_create();
@@ -75,5 +79,13 @@ void liberar_globals(void)
     ruta_proceso_inicial = NULL;
 
     pthread_mutex_destroy(&mutex_shutdown_scheduler);
-    liberar_logger_modulo(logger);
+    if (fd_kernel_memory != -1) {
+    close(fd_kernel_memory);
+    fd_kernel_memory = -1;
+}
+
+if (logger != NULL) {
+    logger_destruir(logger);
+    logger = NULL;
+}
 }

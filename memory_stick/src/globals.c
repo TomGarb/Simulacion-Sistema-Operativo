@@ -1,16 +1,20 @@
 #include "globals.h"
 #include "configuracion.h"
-#include <globals_utils.h>
+#include "config_utils.h"
 #include <commons/log.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
 
-/* Variables específicas de Memory Stick */
-void *memoria_simulada = NULL;
+/* Logger y fd de conexion a Kernel Memory, propios del modulo. */
+t_log* logger = NULL;
+int    fd_kernel_memory = -1;
+
+/* Variables especificas de Memory Stick. */
+void*    memoria_simulada = NULL;
 uint32_t tamanio_memoria = 0;
 
-/* Implementar funciones para manejo de logger (específicas del módulo) */
+/* Implementar funciones para manejo de logger (especificas del modulo). */
 t_log* inicializar_logger_modulo(const char *nombre_modulo, const char *log_level) {
     if (nombre_modulo == NULL || log_level == NULL) {
         fprintf(stderr, "Error: nombre_modulo o log_level es NULL\n");
@@ -46,7 +50,7 @@ void cerrar_fd_kernel_memory(void) {
 void inicializar_globals(uint32_t tamanio) {
     tamanio_memoria = tamanio;
 
-    /* Inicializar memoria simulada (específico de Memory Stick) */
+    /* Inicializar memoria simulada (especifico de Memory Stick). */
     memoria_simulada = malloc(tamanio_memoria);
     if (memoria_simulada == NULL) {
         log_error(logger, "No se pudo reservar %u bytes de memoria", tamanio_memoria);
