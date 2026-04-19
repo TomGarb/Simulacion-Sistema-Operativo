@@ -2,32 +2,42 @@
 #include "configuracion.h"
 #include "config_utils.h"
 #include <stdlib.h>
-#include <string.h>
 #include <stdio.h>
-
-t_log*    logger      = NULL;
-t_tipo_io tipo_io_enum;
-char*     tipo_io     = NULL;
-
-void inicializar_globals(const char* tipo_str)
-{
-    logger   = logger_crear("IO", io_config.LOG_LEVEL);
-    tipo_io  = strdup(tipo_str);
-
-    if (strcmp(tipo_str, "STDIN") == 0) {
-        tipo_io_enum = IO_STDIN;
-    } else if (strcmp(tipo_str, "STDOUT") == 0) {
-        tipo_io_enum = IO_STDOUT;
-    } else if (strcmp(tipo_str, "SLEEP") == 0) {
-        tipo_io_enum = IO_SLEEP;
-    } else {
-        printf("Tipo de IO desconocido: %s\n", tipo_str);
+#include <string.h>
+ 
+t_log*    logger       = NULL;
+char*     tipo_io      = NULL;
+t_tipo_io tipo_io_enum = IO_STDIN;
+ 
+/* Parsea el string recibido por argv y lo convierte al enum t_tipo_io.
+ * Si el valor no es valido, corta la ejecucion del modulo. */
+static t_tipo_io parsear_tipo(const char* tipo) {
+    if (strcmp(tipo, "STDIN") == 0)  return IO_STDIN;
+    if (strcmp(tipo, "STDOUT") == 0) return IO_STDOUT;
+    if (strcmp(tipo, "SLEEP") == 0)  return IO_SLEEP;
+ 
+    fprintf(stderr, "Error fatal: tipo de IO invalido '%s'. Valores posibles: STDIN | STDOUT | SLEEP\n", tipo);
+    exit(EXIT_FAILURE);
+}
+ 
+void inicializar_globals(const char* tipo) {
+    logger = logger_crear("IO", io_config.LOG_LEVEL);
+    if (!logger) {
+        fprintf(stderr, "Error fatal: no se pudo crear el logger de IO\n");
         exit(EXIT_FAILURE);
     }
+ 
+    tipo_io_enum = parsear_tipo(tipo);
+    tipo_io      = strdup(tipo);
 }
-
-void liberar_globals(void)
-{
-    free(tipo_io);
-    logger_destruir(logger);
+ 
+void liberar_globals(void) {
+    if (tipo_io) {
+        free(tipo_io);
+        tipo_io = NULL;
+    }
+    if (logger) {
+        logger_destruir(logger);
+        logger = NULL;
+    }
 }
