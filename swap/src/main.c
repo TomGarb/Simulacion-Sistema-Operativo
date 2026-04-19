@@ -7,11 +7,8 @@
 #include <unistd.h>
 #include <globals_utils.h>
 
-int
-main(int argc, char* argv[])
-{
-    if (argc < 2)
-    {
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
         fprintf(stderr, "Uso: %s [Archivo Config]\n", argv[0]);
         return EXIT_FAILURE;
     }
