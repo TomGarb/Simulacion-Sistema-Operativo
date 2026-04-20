@@ -17,7 +17,7 @@
 - [x] Bucle bloqueante: `recibir_paquete(fd_scheduler)` + manejar `OP_DISPATCH` → extraer PID (stub: ciclo de instrucción pendiente Check 2)
 - [x] Definir `t_segmento` y `t_cpu_context` con todos los registros y tabla de segmentos (D-04,D-05)
 - [x] Fetch: solicitar instrucción al Kernel Memory por PID + PC (D-12; cableado en `main.c` con PC=0 inicial, pendiente `obtener_contexto`)
-- [ ] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones
+- [x] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones (D-13; dispatch table con stubs, cableado en `main.c`)
 - [ ] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`)
 - [ ] Execute: syscalls (detectar y reportar al Scheduler)
 - [ ] Check Interrupt: detectar y procesar interrupciones del Scheduler
@@ -54,3 +54,4 @@
 | 2026-04-14 | Socket a Memory Sticks: conectar al arranque    | D-11: CPU consulta OP_OBTENER_STICKS a Kernel Memory; lista_sticks en globals |
 | 2026-04-18 | `t_segmento` y `t_cpu_context` (contexto.h/c)  | D-04 + D-05: registros ESPECIFICADOS + tabla_segmentos como t_list*          |
 | 2026-04-20 | Fetch: `fetch_instruccion(pid, pc)` + log INFO | D-12: OP_OBTENER_INSTRUCCION en request/response; integrado en main.c con PC=0 |
+| 2026-04-20 | Decode + dispatch table (`decode.h/c`)          | D-13: `t_opcode`, `t_instruccion`, `ejecutores[OPCODE_COUNT]` con stubs; cableado en main.c tras fetch |

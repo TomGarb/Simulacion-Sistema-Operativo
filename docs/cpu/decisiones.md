@@ -58,6 +58,24 @@
 
 ---
 
+### D-13 — Parser de instrucciones y dispatch table
+- **Fecha**: 20-04-2026
+- **Decisión**:
+  - **Parsing**: `decode_instruccion(const char *texto)` usa `string_split` de so-commons sobre una copia en heap del texto (previo `string_trim`). El primer token es el nombre del opcode y el resto son los parámetros. Los parámetros se guardan tal cual (strings sin interpretar) en `t_instruccion.parametros`. La conversión a número y la resolución de registros por nombre se difieren al momento de ejecutar la instrucción (cada ejecutor parsea lo que necesita). Un opcode desconocido se representa con `OPCODE_INVALIDO`.
+  - **`t_opcode`**: enum propio del módulo CPU (distinto de `t_op_code` de utils, que identifica opcodes de socket) con una entrada por cada una de las 18 instrucciones del enunciado, más `OPCODE_COUNT` (sentinel para dimensionar la dispatch table) y `OPCODE_INVALIDO = -1`.
+  - **`t_instruccion`**: `{t_opcode opcode, char **parametros, uint32_t cantidad_parametros}`. Los parámetros se liberan con `string_array_destroy` al destruir la instrucción.
+  - **Dispatch table**: array estático `static ejecutor_t ejecutores[OPCODE_COUNT]` en `decode.c`, inicializado con designated-initializers (indexado por `t_opcode`). Consulta externa vía `obtener_ejecutor(op)` que devuelve el puntero a función correspondiente; si el opcode es inválido o el slot no tiene implementación, `obtener_ejecutor` devuelve un stub que logea warning y no-op. En el Checkpoint 2 todos los slots apuntan a stubs debug; las implementaciones reales se insertan en los hitos "Execute: instrucciones locales" y "Execute: syscalls".
+  - **Firma del ejecutor**: `typedef void (*ejecutor_t)(t_instruccion *instr)`. El ejecutor accede al contexto de ejecución y las conexiones vía globals (una sola CPU ejecuta un único contexto a la vez; el contexto se hará global en el hito de gestión de contexto).
+- **Justificación**:
+  - El SDD §4.2 menciona `strtok`, `sscanf` y tabla de dispatch como opciones válidas. Elegimos `string_split` porque la propia cátedra recomienda so-commons y ofrece `string_array_destroy` simétrico, evitando fugas.
+  - Diferir la interpretación de parámetros al ejecutor mantiene el parser simple y sin lógica ad-hoc por tipo (registros, literales, nombres de mutex, paths): cada ejecutor sabe qué esperar y cómo interpretarlo.
+  - La dispatch table indexada por enum da lookup O(1) vs. una cadena de `if (strcmp...)` en execute; además hace trivial reemplazar un stub por la implementación real sin modificar el flujo de decode/execute.
+  - Enum propio (`t_opcode`) evita mezclar el namespace de mensajes de red (`t_op_code`) con el namespace de instrucciones del pseudocódigo, que son conceptualmente ortogonales.
+- **Impacto**: `cpu/src/decode.h`, `cpu/src/decode.c`, `cpu/src/main.c`. Todos los futuros ejecutores (Execute locales, Execute syscalls, MMU de MOV_IN/MOV_OUT/COPY_MEM) se conectan a través de esta dispatch table.
+- **Estado**: Activa
+
+---
+
 ### D-12 — Protocolo de `obtener_instruccion` (Fetch)
 - **Fecha**: 20-04-2026
 - **Decisión**: El Fetch se implementa con un request–response sobre el socket `fd_memory`.

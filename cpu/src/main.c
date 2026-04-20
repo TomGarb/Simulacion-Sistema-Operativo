@@ -2,6 +2,7 @@
 #include "globals.h"
 #include "conexiones.h"
 #include "fetch.h"
+#include "decode.h"
 #include <conexion.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -51,10 +52,19 @@ main(int argc, char *argv[]){
                  * Hasta entonces, la primera instrucción de todo proceso
                  * se solicita con PC=0 (valor inicial del registro). */
                 uint32_t pc = 0;
-                char *instruccion = fetch_instruccion(pid, pc);
+                char *texto = fetch_instruccion(pid, pc);
 
-                /* TODO (Check 2): decode + execute + check interrupt */
-                free(instruccion);
+                t_instruccion *instr = decode_instruccion(texto);
+                log_debug(logger, "Decode OK — opcode: %s (%d params)",
+                          opcode_to_string(instr->opcode),
+                          instr->cantidad_parametros);
+
+                ejecutor_t ejecutar = obtener_ejecutor(instr->opcode);
+                ejecutar(instr);
+
+                /* TODO (Check 2): check interrupt + incremento de PC */
+                instruccion_destruir(instr);
+                free(texto);
                 break;
             }
             default:
