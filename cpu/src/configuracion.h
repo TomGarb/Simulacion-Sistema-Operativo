@@ -5,8 +5,7 @@
  * t_cpu_config — campos leídos del archivo de configuración de la CPU.
  * Todos los campos son strings en heap; liberar con liberar_configuracion().
  */
-typedef struct
-{
+typedef struct{
     char *LOG_LEVEL;
     char *IP_KERNEL_SCHEDULER;
     char *PUERTO_KERNEL_SCHEDULER;

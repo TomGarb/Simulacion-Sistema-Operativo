@@ -1,15 +1,14 @@
 #include "configuracion.h"
 #include "globals.h"
 #include "conexiones.h"
+#include "fetch.h"
 #include <conexion.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 int
-main(int argc, char *argv[])
-{
-    if (argc < 3)
-    {
+main(int argc, char *argv[]){
+    if (argc < 3){
         fprintf(stderr, "Uso: %s [Archivo Config] [Identificador]\n", argv[0]);
         return EXIT_FAILURE;
     }
@@ -42,20 +41,24 @@ main(int argc, char *argv[])
      * TODO (Check 2): implementar manejo de OP_INTERRUMPIR.
      */
     t_paquete *paquete;
-    while ((paquete = recibir_paquete(fd_scheduler)) != NULL)
-    {
-        switch (paquete->codigo_operacion)
-        {
-            case OP_DISPATCH:
-            {
+    while ((paquete = recibir_paquete(fd_scheduler)) != NULL){
+        switch (paquete->codigo_operacion){
+            case OP_DISPATCH:{
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid);
-                /* TODO (Check 2): ejecutar ciclo de instrucción con pid */
+
+                /* TODO (Check 2): obtener_contexto(pid) → recuperar PC real.
+                 * Hasta entonces, la primera instrucción de todo proceso
+                 * se solicita con PC=0 (valor inicial del registro). */
+                uint32_t pc = 0;
+                char *instruccion = fetch_instruccion(pid, pc);
+
+                /* TODO (Check 2): decode + execute + check interrupt */
+                free(instruccion);
                 break;
             }
             default:
-                log_debug(logger, "Opcode inesperado: %d — ignorado",
-                          paquete->codigo_operacion);
+                log_debug(logger, "Opcode inesperado: %d — ignorado", paquete->codigo_operacion);
                 break;
         }
         paquete_destruir(paquete);

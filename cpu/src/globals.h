@@ -16,8 +16,7 @@
  * ip          — IP del stick (string en heap; se usa para hot-plug en Check 3).
  * puerto      — puerto del stick (string en heap; se usa para hot-plug en Check 3).
  */
-typedef struct
-{
+typedef struct{
     uint32_t stick_id;
     uint32_t tamanio;
     uint32_t base_global;

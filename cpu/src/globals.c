@@ -17,12 +17,9 @@ t_list   *lista_sticks = NULL;
  *                       cierra el socket, libera las strings ip y puerto.
  *                       Usada como callback en list_destroy_and_destroy_elements.
  */
-static void
-destruir_stick_info(void *elemento)
-{
+static void destruir_stick_info(void *elemento){
     t_stick_info *stick = (t_stick_info *)elemento;
-    if (stick->fd != -1)
-    {
+    if (stick->fd != -1){
         close(stick->fd);
     }
     free(stick->ip);
@@ -30,9 +27,7 @@ destruir_stick_info(void *elemento)
     free(stick);
 }
 
-void
-inicializar_globals(const char *id)
-{
+void inicializar_globals(const char *id){
     cpu_id = strdup(id);
 
     /* Nombre del módulo: "cpu_<ID>" → archivo de log: "cpu_<ID>.log" */
@@ -40,17 +35,14 @@ inicializar_globals(const char *id)
     snprintf(nombre_modulo, sizeof(nombre_modulo), "cpu_%s", id);
 
     logger = logger_crear(nombre_modulo, cpu_config.LOG_LEVEL);
-    if (logger == NULL)
-    {
-        fprintf(stderr, "Error: no se pudo crear el logger '%s.log'\n",
-                nombre_modulo);
+    if (logger == NULL){
+        fprintf(stderr, "Error: no se pudo crear el logger '%s.log'\n", nombre_modulo);
         free(cpu_id);
         exit(EXIT_FAILURE);
     }
 
     lista_sticks = list_create();
-    if (lista_sticks == NULL)
-    {
+    if (lista_sticks == NULL){
         fprintf(stderr, "Error: no se pudo crear lista_sticks\n");
         logger_destruir(logger);
         free(cpu_id);
@@ -58,14 +50,11 @@ inicializar_globals(const char *id)
     }
 }
 
-void
-liberar_globals(void)
-{
-    if (lista_sticks != NULL)
-    {
+void liberar_globals(void){
+    if (lista_sticks != NULL){
         list_destroy_and_destroy_elements(lista_sticks, destruir_stick_info);
         lista_sticks = NULL;
     }
     free(cpu_id);
     logger_destruir(logger);
-}
+}   

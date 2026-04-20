@@ -58,6 +58,19 @@
 
 ---
 
+### D-12 — Protocolo de `obtener_instruccion` (Fetch)
+- **Fecha**: 20-04-2026
+- **Decisión**: El Fetch se implementa con un request–response sobre el socket `fd_memory`.
+  - **Request**: `OP_OBTENER_INSTRUCCION` (52). Payload: `uint32_t pid` seguido de `uint32_t pc`.
+  - **Response**: Kernel Memory responde con el mismo opcode `OP_OBTENER_INSTRUCCION`. Payload: un único string length-prefixed (serializado con `buffer_agregar_string`, que antepone `uint32_t length` y luego `length` bytes sin `\0`). Representa el texto plano de la instrucción correspondiente al `pc` solicitado.
+  - **Errores**: si `recibir_paquete` devuelve `NULL`, la CPU lo considera fatal (Kernel Memory caído → `EXIT_FAILURE`). Si el opcode recibido no es `OP_OBTENER_INSTRUCCION`, se logea `log_error` y también se aborta (protocolo violado). En Checkpoint 2 no se implementa un opcode de error específico desde Kernel Memory (ej. PC inválido): se asume que el Scheduler solo despacha PIDs con PC dentro del rango válido de su programa.
+  - **Ownership**: el string devuelto se asigna en heap por `buffer_leer_string`; el llamador (CPU) es responsable de hacer `free`.
+- **Justificación**: El SDD §4.1 especifica que el mensaje incluye PID + PC y que la respuesta es la instrucción en texto, pero no fija el formato binario. Usar el mismo opcode en request/response simplifica la correspondencia de mensajes porque `fd_memory` es un canal sincrónico dedicado a operaciones CPU↔Memory (no hay eventos asincrónicos multiplexados). Usar `buffer_agregar_string` evita inventar un formato custom y reutiliza los helpers de `utils`. El campo `pid` viaja explícito en el request (aunque Kernel Memory ya recibió el `cpu_id` en el handshake) para dejar el mensaje autocontenido, facilitar trazas y permitir que Kernel Memory use el PID como clave de búsqueda en sus tablas sin asumir asociación 1:1 con la CPU.
+- **Impacto**: `cpu/src/fetch.c`, `cpu/src/fetch.h`, `docs/planificacion-tp/contratos-integracion.md`, Kernel Memory (debe implementar el handler de `OP_OBTENER_INSTRUCCION`).
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).

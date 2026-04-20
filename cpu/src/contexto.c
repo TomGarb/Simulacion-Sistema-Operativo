@@ -17,20 +17,16 @@ static void destruir_segmento(void *elemento) {
  *
  * Retorna: puntero al contexto creado; NULL si falla malloc o list_create.
  * ------------------------------------------------------------------------- */
-t_cpu_context *
-contexto_crear(void)
-{
+t_cpu_context * contexto_crear(void){
     t_cpu_context *ctx = malloc(sizeof(t_cpu_context));
-    if (ctx == NULL)
-    {
+    if (ctx == NULL){
         return NULL;
     }
 
     memset(ctx, 0, sizeof(t_cpu_context));
 
     ctx->tabla_segmentos = list_create();
-    if (ctx->tabla_segmentos == NULL)
-    {
+    if (ctx->tabla_segmentos == NULL){
         free(ctx);
         return NULL;
     }
@@ -45,18 +41,13 @@ contexto_crear(void)
  *
  * Recibe: ctx — puntero al contexto a destruir (puede ser NULL; no-op).
  * ------------------------------------------------------------------------- */
-void
-contexto_destruir(t_cpu_context *ctx)
-{
-    if (ctx == NULL)
-    {
+void contexto_destruir(t_cpu_context *ctx){
+    if (ctx == NULL){
         return;
     }
 
-    if (ctx->tabla_segmentos != NULL)
-    {
-        list_destroy_and_destroy_elements(ctx->tabla_segmentos,
-                                          destruir_segmento);
+    if (ctx->tabla_segmentos != NULL){
+        list_destroy_and_destroy_elements(ctx->tabla_segmentos, destruir_segmento);
     }
 
     free(ctx);
