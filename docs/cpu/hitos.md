@@ -21,6 +21,10 @@
 - [x] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`) (D-09, D-15)
 - [x] Execute: syscalls (serializar `OP_SYSCALL` y enviar al Scheduler) (D-14)
 - [x] Check Interrupt: detectar y procesar interrupciones del Scheduler (D-02, D-16; `interrupt.c`)
+      — Verificación 2026-04-21: ubicación en el ciclo OK (post-Execute, post-PC+=1, pre-Fetch siguiente). Firma y flujo cumplen SDD §4.4. Short-circuit si `debe_devolver_control` ya es true: correcto (no drena interrupciones de otros PIDs).
+      - [ ] CI-NOTA-1: discriminar `EAGAIN/EWOULDBLOCK` del resto de errores en `recv` inicial (`interrupt.c` L23-27). Hoy `bytes <= 0` colapsa los tres casos (sin datos / error real / peer cerró FIN) en un `return false` silencioso. Agregar `log_error` para `errno != EAGAIN && errno != EWOULDBLOCK` y para `bytes == 0`.
+      - [ ] CI-NOTA-2: desincronización del stream si `recv` del `size`/`payload` falla tras haber consumido el opcode (`interrupt.c` L36-57). Caso borde de desconexión; evaluar si corresponde cerrar el socket o marcarlo como inválido para evitar un paquete mal-formado tras reconexión.
+      - [ ] CI-NOTA-3: `actualizar_contexto(pid_actual, contexto_actual)` pendiente antes de enviar `OP_PROCESO_DESALOJADO` (`interrupt.c` L88-93). Bloqueado por hito "Gestión de contexto".
 - [ ] Gestión de contexto: guardar/restaurar registros con Kernel Memory (mock)
 - [ ] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida
       — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción recibida ✓ (en interrupt.c)
@@ -60,3 +64,4 @@
 | 2026-04-21 | Execute syscalls (`OP_SYSCALL` al Scheduler)    | D-14: payload uniforme `{pid, tipo, cant_params, strings}`; EXIT como `SYSCALL_EXIT`; documentado en contratos |
 | 2026-04-21 | Bucle interno Fetch→Decode→Execute→PC+=1        | En `main.c` dentro de `case OP_DISPATCH`; corta cuando syscall setea `debe_devolver_control`            |
 | 2026-04-21 | Check Interrupt (`interrupt.c/h`)               | D-02: `MSG_DONTWAIT \| MSG_PEEK` sobre fd_scheduler al final de cada ciclo. D-16: OP_INTERRUMPIR/OP_PROCESO_DESALOJADO con `{pid, motivo}`. Log INFO "## Interrupción recibida"; descarte si PID no coincide. TODO: `actualizar_contexto` pendiente del hito de Gestión de contexto. Dependencia: Scheduler debe enviar OP_INTERRUMPIR. |
+| 2026-04-21 | Auditoría Check Interrupt vs enunciado          | Orden del ciclo F→D→E→CI verificado en `main.c` L63-95 (CI es última operación de la iteración; nunca en medio). Firma, MSG_DONTWAIT local, descarte por PID y log INFO: OK. Pendientes registrados como CI-NOTA-1 (discriminar EAGAIN), CI-NOTA-2 (desync de stream en recv corto), CI-NOTA-3 (actualizar_contexto) en el item Check Interrupt. |
