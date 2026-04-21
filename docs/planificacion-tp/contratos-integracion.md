@@ -74,7 +74,7 @@ Unificar como se comunican los modulos para que la implementacion pueda dividirs
 - `interrumpir(pid, motivo)`
 
 ### CPU -> Kernel Scheduler
-- `syscall(pid, tipo, parametros)`
+- `syscall(pid, tipo, parametros)` — CPU envía `OP_SYSCALL` (40). Payload: `{uint32_t pid, uint32_t tipo_syscall, uint32_t cantidad_parametros, {uint32_t length, length bytes}[]}`. Los parámetros viajan como **strings sin interpretar** (tal como aparecen en el pseudocódigo); el Scheduler convierte según el tipo. Valores de `tipo_syscall`: `SYSCALL_MUTEX_CREATE=0` (params: `Nombre`), `SYSCALL_MUTEX_LOCK=1` (`Nombre`), `SYSCALL_MUTEX_UNLOCK=2` (`Nombre`), `SYSCALL_MEM_ALLOC=3` (`IdSeg`, `Tamaño`), `SYSCALL_MEM_FREE=4` (`IdSeg`), `SYSCALL_SLEEP=5` (`Tiempo`), `SYSCALL_STDOUT=6` (`RegDir`, `RegTam` — nombres de registro), `SYSCALL_STDIN=7` (`RegDir`, `RegTam` — nombres de registro), `SYSCALL_INIT_PROC=8` (`Archivo`, `Prioridad`), `SYSCALL_EXIT=9` (sin params — se usa para la instrucción `EXIT`, equivale a `proceso_finalizado(pid, FIN_EXIT)`). (Decisión D-14 del módulo CPU)
 - `proceso_desalojado(pid, motivo)`
 - `proceso_finalizado(pid, motivo)`
 - `seg_fault(pid)`

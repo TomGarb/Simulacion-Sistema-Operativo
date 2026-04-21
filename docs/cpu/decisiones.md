@@ -89,6 +89,64 @@
 
 ---
 
+### D-09 — Resolución de registros por nombre
+- **Fecha**: 21-04-2026
+- **Decisión**: Se exponen dos helpers en `contexto.h/c`:
+  - `bool registro_leer(t_cpu_context *ctx, const char *nombre, uint32_t *valor_out)`
+  - `bool registro_escribir(t_cpu_context *ctx, const char *nombre, uint32_t valor)`
+  Ambos usan una tabla interna `{nombre, offset, tamanio}` indexada por nombre. `registro_leer` extiende con cero los registros de 1 byte (AX/BX/CX/DX) a `uint32_t`. `registro_escribir` trunca a `uint8_t` cuando el registro es de 1 byte. Ambos devuelven `false` si el nombre no corresponde a un registro válido; en ese caso el ejecutor logea `log_error` y el proceso continúa (no es fatal para la CPU; el pseudocódigo con un registro inválido se considera un bug del programa de usuario). La comparación es **case-sensitive** (el pseudocódigo siempre usa mayúsculas según el enunciado).
+- **Justificación**: Centralizar la resolución evita que cada ejecutor repita la cadena de `if/else` por nombre. El retorno booleano + `out-parameter` permite uniformar la interfaz independientemente del tamaño del registro (1 o 4 bytes) y evita proliferar funciones por tipo. La tabla por offset aprovecha el layout del struct `t_cpu_context` sin introducir casts inseguros (se usa `offsetof`).
+- **Impacto**: `cpu/src/contexto.h`, `cpu/src/contexto.c`, todos los ejecutores de `SET`, `SUM`, `SUB`, `JNZ` y en el futuro `STDOUT`/`STDIN` (que resuelven registros indirectamente).
+- **Estado**: Activa
+
+---
+
+### D-14 — Formato de OP_SYSCALL (CPU → Kernel Scheduler)
+- **Fecha**: 21-04-2026
+- **Decisión**: La CPU serializa cualquier syscall con un único opcode `OP_SYSCALL` (40) y el siguiente payload uniforme, independiente del tipo:
+  - `uint32_t pid` — PID del proceso que ejecutó la syscall.
+  - `uint32_t tipo_syscall` — valor del enum `t_tipo_syscall` definido en `cpu/src/execute.h` (ver tabla en `docs/planificacion-tp/contratos-integracion.md`).
+  - `uint32_t cantidad_parametros` — número de parámetros que siguen.
+  - Por cada parámetro: `{uint32_t length, length bytes}` via `buffer_agregar_string` (los parámetros viajan como strings sin interpretar, tal como los recibió el parser de `decode.c`; la conversión a numérico la hace el Scheduler según el `tipo_syscall`).
+
+  Esta decisión incluye a **EXIT**: se envía como `OP_SYSCALL` con `tipo_syscall = SYSCALL_EXIT` y `cantidad_parametros = 0`. El Scheduler interpreta `SYSCALL_EXIT` como una finalización voluntaria (equivalente a `proceso_finalizado(pid, FIN_EXIT)`). No se usa `OP_PROCESO_FINALIZADO` desde la CPU para `EXIT` para mantener uniformidad en el dispatcher de syscalls del Scheduler.
+
+  Valores numéricos explícitos del enum `t_tipo_syscall` (no dependen del orden de `t_opcode`):
+  | Constante | Valor | Parámetros esperados (strings) |
+  |---|---|---|
+  | `SYSCALL_MUTEX_CREATE` | 0 | `Nombre` |
+  | `SYSCALL_MUTEX_LOCK`   | 1 | `Nombre` |
+  | `SYSCALL_MUTEX_UNLOCK` | 2 | `Nombre` |
+  | `SYSCALL_MEM_ALLOC`    | 3 | `IdSeg`, `Tamaño` |
+  | `SYSCALL_MEM_FREE`     | 4 | `IdSeg` |
+  | `SYSCALL_SLEEP`        | 5 | `Tiempo` (ms) |
+  | `SYSCALL_STDOUT`       | 6 | `RegDir`, `RegTam` (nombres de registro, no valores) |
+  | `SYSCALL_STDIN`        | 7 | `RegDir`, `RegTam` |
+  | `SYSCALL_INIT_PROC`    | 8 | `Archivo`, `Prioridad` |
+  | `SYSCALL_EXIT`         | 9 | — |
+- **Justificación**: Un único opcode + payload genérico simplifica el handler del Scheduler (un solo `switch` sobre `tipo_syscall`) y evita proliferar opcodes de red por cada variante. Pasar los parámetros como strings difiere la interpretación al Scheduler (que conoce el tipo), siendo consistente con D-13 (el parser de CPU no interpreta parámetros). Los valores numéricos explícitos desacoplan el protocolo de los números internos de `t_opcode`, permitiendo reordenar el enum de CPU sin romper compatibilidad. Para `STDOUT`/`STDIN`, **los nombres de registro** viajan (no los valores resueltos): el SDD §4.3.2 indica que "la CPU extrae la dirección lógica y el tamaño directamente de los registros indicados"; sin embargo, el contexto ya se habrá actualizado en Kernel Memory antes de la syscall (D-15), y el Scheduler puede pedírselos a Memory. **Para Checkpoint 2 se difiere esa resolución y se envían los nombres**; la alternativa (resolver en CPU y enviar los valores) se re-evaluará cuando se implemente STDIN/STDOUT end-to-end.
+- **Impacto**: `cpu/src/execute.h`, `cpu/src/execute.c`, `docs/planificacion-tp/contratos-integracion.md`, Kernel Scheduler (handler de `OP_SYSCALL`).
+- **Estado**: Activa
+
+---
+
+### D-15 — Contexto global de ejecución y flags de ciclo
+- **Fecha**: 21-04-2026
+- **Decisión**: Se agregan al módulo `globals` las siguientes variables globales, usadas durante la ejecución de un ciclo de instrucción:
+  - `t_cpu_context *contexto_actual` — contexto del proceso que la CPU está ejecutando actualmente. NULL cuando no hay proceso cargado.
+  - `uint32_t pid_actual` — PID del proceso en ejecución; mantenido separado porque `t_cpu_context` no lo incluye (D-04).
+  - `bool pc_modificado` — flag que los ejecutores setean cuando modifican `PC` directamente (p. ej. `JNZ`), para que el bucle principal omita el incremento automático `PC += 1` (SDD §3 y §4).
+  - `bool debe_devolver_control` — flag que los ejecutores de syscalls setean en `true` para que el bucle principal termine el ciclo y espere un nuevo `OP_DISPATCH` del Scheduler (SDD §4.3).
+
+  D-13 ya anticipaba la globalización del contexto ("el contexto se hará global en el hito de gestión de contexto"). Esta decisión lo formaliza antes de tiempo porque los ejecutores lo requieren. La gestión de contexto real (serialización y request/response con Kernel Memory vía `OP_OBTENER_CONTEXTO` / `OP_ACTUALIZAR_CONTEXTO`) sigue siendo su propio hito.
+
+  En Checkpoint 2, el contexto se inicializa en `main.c` dentro del `case OP_DISPATCH` con todos los registros en 0 y PC=0 (mock), hasta que `obtener_contexto(pid)` esté implementado. Esto permite validar los ejecutores sin depender del hito de gestión de contexto.
+- **Justificación**: Los ejecutores deben acceder al estado del proceso y sus efectos (modificación de PC, pedido de syscall) deben ser observables desde el bucle principal. La alternativa (pasar el contexto como parámetro y cambiar la firma del ejecutor a un struct de retorno) contradiría D-13, que fijó `typedef void (*ejecutor_t)(t_instruccion *)`. Globalizar es correcto porque **una sola CPU ejecuta un único proceso a la vez** (no hay concurrencia entre ejecutores); no introduce condiciones de carrera.
+- **Impacto**: `cpu/src/globals.h`, `cpu/src/globals.c`, `cpu/src/main.c`, todos los ejecutores.
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).

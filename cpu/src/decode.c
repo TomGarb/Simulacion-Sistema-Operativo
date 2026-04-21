@@ -1,4 +1,5 @@
 #include "decode.h"
+#include "execute.h"
 #include "globals.h"
 
 #include <commons/string.h>
@@ -98,24 +99,24 @@ static void stub_opcode_invalido(t_instruccion *instr){
  * obtener_ejecutor maneja ese caso devolviendo stub_pendiente).
  * ------------------------------------------------------------------------- */
 static ejecutor_t ejecutores[OPCODE_COUNT] = {
-    [OPCODE_NOOP]         = stub_pendiente,
-    [OPCODE_SET]          = stub_pendiente,
-    [OPCODE_MOV_IN]       = stub_pendiente,
-    [OPCODE_MOV_OUT]      = stub_pendiente,
-    [OPCODE_SUM]          = stub_pendiente,
-    [OPCODE_SUB]          = stub_pendiente,
-    [OPCODE_JNZ]          = stub_pendiente,
-    [OPCODE_COPY_MEM]     = stub_pendiente,
-    [OPCODE_MUTEX_CREATE] = stub_pendiente,
-    [OPCODE_MUTEX_LOCK]   = stub_pendiente,
-    [OPCODE_MUTEX_UNLOCK] = stub_pendiente,
-    [OPCODE_MEM_ALLOC]    = stub_pendiente,
-    [OPCODE_MEM_FREE]     = stub_pendiente,
-    [OPCODE_SLEEP]        = stub_pendiente,
-    [OPCODE_STDOUT]       = stub_pendiente,
-    [OPCODE_STDIN]        = stub_pendiente,
-    [OPCODE_INIT_PROC]    = stub_pendiente,
-    [OPCODE_EXIT]         = stub_pendiente
+    [OPCODE_NOOP]         = ejecutar_noop,
+    [OPCODE_SET]          = ejecutar_set,
+    [OPCODE_MOV_IN]       = stub_pendiente,        /* Check 3 (MMU) */
+    [OPCODE_MOV_OUT]      = stub_pendiente,        /* Check 3 (MMU) */
+    [OPCODE_SUM]          = ejecutar_sum,
+    [OPCODE_SUB]          = ejecutar_sub,
+    [OPCODE_JNZ]          = ejecutar_jnz,
+    [OPCODE_COPY_MEM]     = stub_pendiente,        /* Check 3 (MMU) */
+    [OPCODE_MUTEX_CREATE] = ejecutar_mutex_create,
+    [OPCODE_MUTEX_LOCK]   = ejecutar_mutex_lock,
+    [OPCODE_MUTEX_UNLOCK] = ejecutar_mutex_unlock,
+    [OPCODE_MEM_ALLOC]    = ejecutar_mem_alloc,
+    [OPCODE_MEM_FREE]     = ejecutar_mem_free,
+    [OPCODE_SLEEP]        = ejecutar_sleep,
+    [OPCODE_STDOUT]       = ejecutar_stdout,
+    [OPCODE_STDIN]        = ejecutar_stdin,
+    [OPCODE_INIT_PROC]    = ejecutar_init_proc,
+    [OPCODE_EXIT]         = ejecutar_exit
 };
 
 ejecutor_t obtener_ejecutor(t_opcode op){

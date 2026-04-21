@@ -18,11 +18,12 @@
 - [x] Definir `t_segmento` y `t_cpu_context` con todos los registros y tabla de segmentos (D-04,D-05)
 - [x] Fetch: solicitar instrucción al Kernel Memory por PID + PC (D-12; cableado en `main.c` con PC=0 inicial, pendiente `obtener_contexto`)
 - [x] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones (D-13; dispatch table con stubs, cableado en `main.c`)
-- [ ] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`)
-- [ ] Execute: syscalls (detectar y reportar al Scheduler)
+- [x] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`) (D-09, D-15)
+- [x] Execute: syscalls (serializar `OP_SYSCALL` y enviar al Scheduler) (D-14)
 - [ ] Check Interrupt: detectar y procesar interrupciones del Scheduler
 - [ ] Gestión de contexto: guardar/restaurar registros con Kernel Memory (mock)
 - [ ] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida
+      — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción pendiente del hito de Check Interrupt
 
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
 - [ ] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
@@ -55,3 +56,6 @@
 | 2026-04-18 | `t_segmento` y `t_cpu_context` (contexto.h/c)  | D-04 + D-05: registros ESPECIFICADOS + tabla_segmentos como t_list*          |
 | 2026-04-20 | Fetch: `fetch_instruccion(pid, pc)` + log INFO | D-12: OP_OBTENER_INSTRUCCION en request/response; integrado en main.c con PC=0 |
 | 2026-04-20 | Decode + dispatch table (`decode.h/c`)          | D-13: `t_opcode`, `t_instruccion`, `ejecutores[OPCODE_COUNT]` con stubs; cableado en main.c tras fetch |
+| 2026-04-21 | Execute locales (NOOP, SET, SUM, SUB, JNZ)      | D-09 (registros) + D-15 (contexto global + flags); log INFO obligatorio en `execute.c`                  |
+| 2026-04-21 | Execute syscalls (`OP_SYSCALL` al Scheduler)    | D-14: payload uniforme `{pid, tipo, cant_params, strings}`; EXIT como `SYSCALL_EXIT`; documentado en contratos |
+| 2026-04-21 | Bucle interno Fetch→Decode→Execute→PC+=1        | En `main.c` dentro de `case OP_DISPATCH`; corta cuando syscall setea `debe_devolver_control`            |

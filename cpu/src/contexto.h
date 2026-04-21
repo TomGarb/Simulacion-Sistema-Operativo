@@ -13,6 +13,7 @@
  * (A DEFINIR) está documentada en docs/cpu/decisiones.md §D-04 y §D-05.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <commons/collections/list.h>
 
@@ -83,5 +84,36 @@ t_cpu_context *contexto_crear(void);
  * Efecto: libera toda la memoria asociada; el puntero queda inválido.
  * ------------------------------------------------------------------------- */
 void contexto_destruir(t_cpu_context *ctx);
+
+/* -------------------------------------------------------------------------
+ * registro_leer — lee el valor de un registro por nombre.
+ *
+ * Recibe:
+ *   ctx       — contexto de ejecución (no NULL).
+ *   nombre    — nombre del registro en mayúsculas (ej: "AX", "EAX", "SI").
+ *   valor_out — puntero donde se escribe el valor; los registros de 1 byte
+ *               se extienden con ceros a uint32_t.
+ *
+ * Retorna: true si el nombre es un registro válido; false si el nombre no
+ *          corresponde a ningún registro (no modifica *valor_out).
+ *
+ * DECISIÓN D-09.
+ * ------------------------------------------------------------------------- */
+bool registro_leer(t_cpu_context *ctx, const char *nombre, uint32_t *valor_out);
+
+/* -------------------------------------------------------------------------
+ * registro_escribir — asigna un valor a un registro por nombre.
+ *
+ * Recibe:
+ *   ctx    — contexto de ejecución (no NULL).
+ *   nombre — nombre del registro en mayúsculas.
+ *   valor  — valor a asignar; se trunca a uint8_t si el registro es de 1 byte.
+ *
+ * Retorna: true si el registro existe y fue escrito; false si el nombre no
+ *          corresponde a ningún registro (no modifica el contexto).
+ *
+ * DECISIÓN D-09.
+ * ------------------------------------------------------------------------- */
+bool registro_escribir(t_cpu_context *ctx, const char *nombre, uint32_t valor);
 
 #endif /* CONTEXTO_H_ */

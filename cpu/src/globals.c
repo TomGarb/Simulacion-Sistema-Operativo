@@ -6,11 +6,16 @@
 #include <string.h>
 #include <unistd.h>
 
-t_log    *logger       = NULL;
-char     *cpu_id       = NULL;
-int       fd_scheduler = -1;
-int       fd_memory    = -1;
-t_list   *lista_sticks = NULL;
+t_log         *logger                = NULL;
+char          *cpu_id                = NULL;
+int            fd_scheduler          = -1;
+int            fd_memory             = -1;
+t_list        *lista_sticks          = NULL;
+
+t_cpu_context *contexto_actual       = NULL;
+uint32_t       pid_actual            = 0;
+bool           pc_modificado         = false;
+bool           debe_devolver_control = false;
 
 /*
  * destruir_stick_info — libera todos los recursos de un t_stick_info:

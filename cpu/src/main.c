@@ -1,6 +1,7 @@
 #include "configuracion.h"
 #include "globals.h"
 #include "conexiones.h"
+#include "contexto.h"
 #include "fetch.h"
 #include "decode.h"
 #include <conexion.h>
@@ -45,26 +46,47 @@ main(int argc, char *argv[]){
     while ((paquete = recibir_paquete(fd_scheduler)) != NULL){
         switch (paquete->codigo_operacion){
             case OP_DISPATCH:{
-                uint32_t pid = buffer_leer_uint32(paquete->buffer);
-                log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid);
+                pid_actual = buffer_leer_uint32(paquete->buffer);
+                log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid_actual);
 
-                /* TODO (Check 2): obtener_contexto(pid) → recuperar PC real.
-                 * Hasta entonces, la primera instrucción de todo proceso
-                 * se solicita con PC=0 (valor inicial del registro). */
-                uint32_t pc = 0;
-                char *texto = fetch_instruccion(pid, pc);
+                /* TODO (Check 2): obtener_contexto(pid) → recuperar contexto real.
+                 * Mock: contexto nuevo con todos los registros en 0 y PC=0
+                 * (DECISIÓN D-15). Se liberará cuando se devuelva el control
+                 * por syscall, interrupción o finalización. */
+                contexto_actual = contexto_crear();
 
-                t_instruccion *instr = decode_instruccion(texto);
-                log_debug(logger, "Decode OK — opcode: %s (%d params)",
-                          opcode_to_string(instr->opcode),
-                          instr->cantidad_parametros);
+                /* Ciclo de instrucción: Fetch → Decode → Execute → (Check Interrupt).
+                 * Termina cuando un ejecutor setea debe_devolver_control (syscall)
+                 * o cuando se implemente el check interrupt (hito pendiente). */
+                debe_devolver_control = false;
+                while (!debe_devolver_control){
+                    pc_modificado = false;
 
-                ejecutor_t ejecutar = obtener_ejecutor(instr->opcode);
-                ejecutar(instr);
+                    char *texto = fetch_instruccion(pid_actual, contexto_actual->pc);
 
-                /* TODO (Check 2): check interrupt + incremento de PC */
-                instruccion_destruir(instr);
-                free(texto);
+                    t_instruccion *instr = decode_instruccion(texto);
+                    log_debug(logger, "Decode OK — opcode: %s (%d params)",
+                              opcode_to_string(instr->opcode),
+                              instr->cantidad_parametros);
+
+                    ejecutor_t ejecutar = obtener_ejecutor(instr->opcode);
+                    ejecutar(instr);
+
+                    /* SDD §3 y §4: si el ejecutor no modificó PC, incrementar en 1. */
+                    if (!pc_modificado){
+                        contexto_actual->pc += 1;
+                    }
+
+                    instruccion_destruir(instr);
+                    free(texto);
+
+                    /* TODO (Check 2): Check Interrupt — ver `docs/cpu/hitos.md`. */
+                }
+
+                /* TODO (Check 2): actualizar_contexto(pid, contexto_actual) antes de
+                 * liberarlo, como parte del hito "Gestión de contexto". */
+                contexto_destruir(contexto_actual);
+                contexto_actual = NULL;
                 break;
             }
             default:
