@@ -71,11 +71,11 @@ Unificar como se comunican los modulos para que la implementacion pueda dividirs
 
 ### Kernel Scheduler -> CPU
 - `dispatch(pid)`
-- `interrumpir(pid, motivo)`
+- `interrumpir(pid, motivo)` — Scheduler envía `OP_INTERRUMPIR` (31) con payload `{uint32_t pid, uint32_t motivo}`. El `motivo` es un valor del enum `t_motivo_interrupcion`: `MOTIVO_FIN_QUANTUM=0`, `MOTIVO_DESALOJO_PRIORIDAD=1`, `MOTIVO_COMPACTACION=2`. La CPU hace `recv` no bloqueante al final de cada ciclo de instrucción; si el `pid` del paquete no coincide con el PID en ejecución, la interrupción se descarta sin respuesta. (Decisión D-02 y D-16 del módulo CPU)
 
 ### CPU -> Kernel Scheduler
 - `syscall(pid, tipo, parametros)` — CPU envía `OP_SYSCALL` (40). Payload: `{uint32_t pid, uint32_t tipo_syscall, uint32_t cantidad_parametros, {uint32_t length, length bytes}[]}`. Los parámetros viajan como **strings sin interpretar** (tal como aparecen en el pseudocódigo); el Scheduler convierte según el tipo. Valores de `tipo_syscall`: `SYSCALL_MUTEX_CREATE=0` (params: `Nombre`), `SYSCALL_MUTEX_LOCK=1` (`Nombre`), `SYSCALL_MUTEX_UNLOCK=2` (`Nombre`), `SYSCALL_MEM_ALLOC=3` (`IdSeg`, `Tamaño`), `SYSCALL_MEM_FREE=4` (`IdSeg`), `SYSCALL_SLEEP=5` (`Tiempo`), `SYSCALL_STDOUT=6` (`RegDir`, `RegTam` — nombres de registro), `SYSCALL_STDIN=7` (`RegDir`, `RegTam` — nombres de registro), `SYSCALL_INIT_PROC=8` (`Archivo`, `Prioridad`), `SYSCALL_EXIT=9` (sin params — se usa para la instrucción `EXIT`, equivale a `proceso_finalizado(pid, FIN_EXIT)`). (Decisión D-14 del módulo CPU)
-- `proceso_desalojado(pid, motivo)`
+- `proceso_desalojado(pid, motivo)` — CPU envía `OP_PROCESO_DESALOJADO` (41) con payload `{uint32_t pid, uint32_t motivo}` como respuesta a una `OP_INTERRUMPIR` dirigida al PID en ejecución. El `motivo` es el mismo valor de `t_motivo_interrupcion` recibido por la CPU (reenviado sin modificación). La CPU envía este mensaje **después** de actualizar contexto en Kernel Memory. (Decisión D-16 del módulo CPU)
 - `proceso_finalizado(pid, motivo)`
 - `seg_fault(pid)`
 

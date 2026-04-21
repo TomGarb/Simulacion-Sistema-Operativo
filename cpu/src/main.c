@@ -4,6 +4,7 @@
 #include "contexto.h"
 #include "fetch.h"
 #include "decode.h"
+#include "interrupt.h"
 #include <conexion.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -55,9 +56,9 @@ main(int argc, char *argv[]){
                  * por syscall, interrupción o finalización. */
                 contexto_actual = contexto_crear();
 
-                /* Ciclo de instrucción: Fetch → Decode → Execute → (Check Interrupt).
+                /* Ciclo de instrucción: Fetch → Decode → Execute → Check Interrupt.
                  * Termina cuando un ejecutor setea debe_devolver_control (syscall)
-                 * o cuando se implemente el check interrupt (hito pendiente). */
+                 * o cuando check_interrupt detecta una interrupción para pid_actual. */
                 debe_devolver_control = false;
                 while (!debe_devolver_control){
                     pc_modificado = false;
@@ -80,7 +81,17 @@ main(int argc, char *argv[]){
                     instruccion_destruir(instr);
                     free(texto);
 
-                    /* TODO (Check 2): Check Interrupt — ver `docs/cpu/hitos.md`. */
+                    /*
+                     * SDD §4.4: Check Interrupt — recv no bloqueante (MSG_DONTWAIT)
+                     * sobre fd_scheduler (D-02). Si detecta una interrupción válida
+                     * para pid_actual, envía OP_PROCESO_DESALOJADO y retorna true.
+                     * Si el ejecutor ya pidió devolver el control (syscall), el
+                     * socket del Scheduler no tiene interrupción pendiente para este
+                     * PID, así que omitimos el check para evitar lecturas innecesarias.
+                     */
+                    if (!debe_devolver_control && check_interrupt(fd_scheduler, pid_actual)){
+                        debe_devolver_control = true;
+                    }
                 }
 
                 /* TODO (Check 2): actualizar_contexto(pid, contexto_actual) antes de

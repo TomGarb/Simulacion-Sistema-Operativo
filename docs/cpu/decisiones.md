@@ -147,6 +147,35 @@
 
 ---
 
+### D-02 — Estrategia de detección de interrupciones (Check Interrupt)
+- **Fecha**: 21-04-2026 (revisada 21-04-2026)
+- **Decisión**: La CPU detecta interrupciones del Scheduler mediante un `recv` **no bloqueante** (`MSG_DONTWAIT`) sobre `fd_scheduler`, ejecutado al final de cada iteración del ciclo de instrucción (tras Fetch → Decode → Execute y el posible `PC += 1`). El flujo exacto es:
+  1. `recv(fd_scheduler, &op, 4, MSG_DONTWAIT)` — no bloqueante. Si devuelve ≤ 0 (`EAGAIN`/`EWOULDBLOCK`), no hay interrupción: retornar `false` sin efectos.
+  2. Si hay datos, leer `size` (4 bytes, `MSG_WAITALL`) y luego el payload (`MSG_WAITALL`). El bloqueo en estos pasos está acotado porque el Scheduler envía el paquete completo en una única operación, por lo que los bytes restantes están ya en la cola del TCP.
+  3. Validar opcode `OP_INTERRUMPIR`; cualquier otro logea `log_error` y retorna `false`.
+  4. Leer `{pid, motivo}`. Si `pid != current_pid`, descartar con `log_debug` y retornar `false`.
+  5. Si coincide: emitir `log_info "## Interrupción recibida"`, TODO `actualizar_contexto`, enviar `OP_PROCESO_DESALOJADO {pid, motivo}`, retornar `true`.
+  - **Firma**: `bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)`. Recibe los datos necesarios como parámetros en lugar de leer globals, para que la función sea testeable y no acople implícitamente con D-15. `main.c` es el único responsable de setear `debe_devolver_control = true` al recibir `true`.
+  - **No se usa `MSG_PEEK`**: se lee el opcode directamente con `MSG_DONTWAIT`, lo que simplifica el flujo (un solo recv no bloqueante) y evita la doble lectura que implicaba MSG_PEEK + `recibir_paquete`.
+  - **El socket global `fd_scheduler` no se modifica a no-bloqueante**: el resto de las operaciones sobre ese socket (espera de `OP_DISPATCH` en el bucle externo) deben seguir siendo bloqueantes. Usar `MSG_DONTWAIT` por llamada en lugar de `fcntl(O_NONBLOCK)` garantiza esto.
+  - **Motivos soportados** (enum `t_motivo_interrupcion` en `interrupt.h`, consistente con `docs/planificacion-tp/contratos-integracion.md §Motivos tipados`): `MOTIVO_FIN_QUANTUM=0`, `MOTIVO_DESALOJO_PRIORIDAD=1`, `MOTIVO_COMPACTACION=2`. La CPU no interpreta el motivo: lo reenvía tal cual en `OP_PROCESO_DESALOJADO`.
+- **Justificación**: El SDD §4.4 exige que la detección **no bloquee el ciclo de instrucción**. `MSG_DONTWAIT` por llamada es preferible a `O_NONBLOCK` global (que rompería el `recv` bloqueante de `OP_DISPATCH`) y preferible a hilos (complejidad extra, sincronización, difícil de defender en coloquio). La firma con parámetros explícitos (`int fd`, `uint32_t pid`) es más limpia que acceder a globals dentro de la función, y permite que `main.c` sea el único responsable del estado del ciclo.
+- **Impacto**: `cpu/src/interrupt.h`, `cpu/src/interrupt.c`, `cpu/src/main.c` (integración en el bucle), Kernel Scheduler (debe enviar `OP_INTERRUMPIR` con el formato definido en D-16 y recibir `OP_PROCESO_DESALOJADO`).
+- **Estado**: Activa
+
+---
+
+### D-16 — Formato de `OP_INTERRUMPIR` y `OP_PROCESO_DESALOJADO`
+- **Fecha**: 21-04-2026
+- **Decisión**:
+  - **`OP_INTERRUMPIR`** (31) — Kernel Scheduler → CPU. Payload: `{uint32_t pid, uint32_t motivo}`. El `motivo` es un valor del enum `t_motivo_interrupcion` (ver D-02).
+  - **`OP_PROCESO_DESALOJADO`** (41) — CPU → Kernel Scheduler. Payload: `{uint32_t pid, uint32_t motivo}`. La CPU reenvía el mismo `motivo` recibido en `OP_INTERRUMPIR`; no lo modifica ni lo traduce. El `pid` es el PID efectivamente desalojado (coincide con `pid_actual`; las interrupciones para PIDs distintos se descartan sin respuesta, D-02).
+- **Justificación**: El enunciado y el SDD §4.4 especifican QUÉ información debe viajar (PID + motivo) pero no el formato binario. Usar `uint32_t` para el motivo en ambos sentidos simplifica el handshake con el Scheduler (un único enum compartido) y es consistente con D-14, donde los tipos de syscall también viajan como `uint32_t`. No incluir `origen` explícito porque el contexto del socket ya identifica al emisor. El `pid` se envía en la respuesta para que el Scheduler pueda validar la correspondencia con el dispatch previo (regla de contratos: "CPU que devuelve un pid distinto del que estaba ejecutando" es error reportable).
+- **Impacto**: `cpu/src/interrupt.c`, `docs/planificacion-tp/contratos-integracion.md`, Kernel Scheduler (handlers de envío de `OP_INTERRUMPIR` y recepción de `OP_PROCESO_DESALOJADO`).
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).

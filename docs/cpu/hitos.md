@@ -20,10 +20,10 @@
 - [x] Parser de instrucciones: decodificar opcode y parámetros de todas las instrucciones (D-13; dispatch table con stubs, cableado en `main.c`)
 - [x] Execute: instrucciones locales (`NOOP`, `SET`, `SUM`, `SUB`, `JNZ`) (D-09, D-15)
 - [x] Execute: syscalls (serializar `OP_SYSCALL` y enviar al Scheduler) (D-14)
-- [ ] Check Interrupt: detectar y procesar interrupciones del Scheduler
+- [x] Check Interrupt: detectar y procesar interrupciones del Scheduler (D-02, D-16; `interrupt.c`)
 - [ ] Gestión de contexto: guardar/restaurar registros con Kernel Memory (mock)
 - [ ] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida
-      — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción pendiente del hito de Check Interrupt
+      — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción recibida ✓ (en interrupt.c)
 
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
 - [ ] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
@@ -59,3 +59,4 @@
 | 2026-04-21 | Execute locales (NOOP, SET, SUM, SUB, JNZ)      | D-09 (registros) + D-15 (contexto global + flags); log INFO obligatorio en `execute.c`                  |
 | 2026-04-21 | Execute syscalls (`OP_SYSCALL` al Scheduler)    | D-14: payload uniforme `{pid, tipo, cant_params, strings}`; EXIT como `SYSCALL_EXIT`; documentado en contratos |
 | 2026-04-21 | Bucle interno Fetch→Decode→Execute→PC+=1        | En `main.c` dentro de `case OP_DISPATCH`; corta cuando syscall setea `debe_devolver_control`            |
+| 2026-04-21 | Check Interrupt (`interrupt.c/h`)               | D-02: `MSG_DONTWAIT \| MSG_PEEK` sobre fd_scheduler al final de cada ciclo. D-16: OP_INTERRUMPIR/OP_PROCESO_DESALOJADO con `{pid, motivo}`. Log INFO "## Interrupción recibida"; descarte si PID no coincide. TODO: `actualizar_contexto` pendiente del hito de Gestión de contexto. Dependencia: Scheduler debe enviar OP_INTERRUMPIR. |
