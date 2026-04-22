@@ -1,4 +1,5 @@
 #include "contexto.h"
+#include "globals.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -124,6 +125,10 @@ bool registro_escribir(t_cpu_context *ctx, const char *nombre, uint32_t valor){
         *((uint8_t *) campo) = (uint8_t)(valor & 0xFF);
     } else {
         *((uint32_t *) campo) = valor;
+    }
+    /* SDD §3: cualquier escritura a PC cuenta como modificación (omite PC+1). */
+    if (strcmp(nombre, "PC") == 0){
+        pc_modificado = true;
     }
     return true;
 }

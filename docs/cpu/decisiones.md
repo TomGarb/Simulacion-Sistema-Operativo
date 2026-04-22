@@ -176,6 +176,15 @@
 
 ---
 
+### D-17 — `pc_modificado` al escribir el registro `PC` vía `registro_escribir`
+- **Fecha**: 22-04-2026
+- **Decisión**: En `registro_escribir`, si el nombre del registro es `"PC"`, se asigna `pc_modificado = true` (flag global D-15). `ejecutar_jnz` sigue seteando el flag explícitamente al tomar el salto.
+- **Justificación**: El SDD §3 indica que si la instrucción modifica el PC se omite el incremento automático al final del ciclo. Las instrucciones `SET`, `SUM` y `SUB` delegan la escritura en `registro_escribir`; si el destino es `PC`, sin este marcado el bucle principal haría `PC+1` de más. Centralizar el flag en el helper evita omitir casos en ejecutores futuros que escriban `PC` por nombre.
+- **Impacto**: `cpu/src/contexto.c` (incluye `globals.h` para el flag).
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).
