@@ -1,5 +1,6 @@
 #include "interrupt.h"
 #include "globals.h"
+#include "memoria_contexto.h"
 
 #include <conexion.h>
 #include <errno.h>
@@ -33,8 +34,17 @@ static void cerrar_scheduler_stream_invalido(int fd, const char *fase){
     }
 }
 
+/*
+ * check_interrupt — ver interrupt.h (D-02, D-16).
+ *
+ * Recibe: fd del Scheduler, PID en ejecución, puntero al contexto a persistir.
+ * Retorna: true si hubo interrupción válida para ese PID y se notificó al Scheduler.
+ * Efecto: ante stream inválido puede cerrar fd y poner fd_scheduler = -1;
+ *          si atiende interrupción: actualizar_contexto luego OP_PROCESO_DESALOJADO.
+ */
 bool
-check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
+check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
+                  t_cpu_context *contexto)
 {
     if (fd_kernel_scheduler < 0){
         return false;
@@ -145,11 +155,11 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
     log_info(logger, "## Interrupción recibida");
 
     /*
-     * TODO (hito Gestión de contexto): invocar actualizar_contexto(current_pid,
-     * contexto_actual) aquí, antes de devolver el control, para que Kernel
-     * Memory persista el estado de los registros.
-     * Coherente con el TODO equivalente del case OP_DISPATCH en main.c.
+     * SDD §4.4 + contratos-integracion: persistir contexto en Kernel Memory
+     * antes de OP_PROCESO_DESALOJADO (CI-NOTA-3). El PC refleja la instrucción
+     * ya ejecutada en este ciclo (incl. incremento post-Execute si aplica).
      */
+    actualizar_contexto(current_pid, contexto);
 
     /* Paso 7 — devolver PID al Scheduler con el motivo recibido (D-16). */
     t_buffer *resp = buffer_crear(sizeof(uint32_t) * 2);

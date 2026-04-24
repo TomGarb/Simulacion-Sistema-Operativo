@@ -4,6 +4,7 @@
 
 #include <conexion.h>
 #include <commons/collections/list.h>
+#include <stdlib.h>
 
 /*
  * enviar_proceso_finalizado — ver contrato en memoria_contexto.h.
@@ -63,6 +64,88 @@ void actualizar_contexto(uint32_t pid, t_cpu_context *ctx){
     paquete_destruir(paquete);
 
     log_debug(logger, "OP_ACTUALIZAR_CONTEXTO enviado — PID: %u", pid);
+}
+
+/*
+ * obtener_contexto — ver contrato en memoria_contexto.h.
+ *
+ * Formato de respuesta: idéntico al wire de `actualizar_contexto` /
+ * utils `buffer_agregar_contexto` (D-18, SSD_UTILS).
+ */
+t_cpu_context *
+obtener_contexto(uint32_t pid){
+    t_buffer *req_buf = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(req_buf, pid);
+
+    t_paquete *req = paquete_crear(OP_OBTENER_CONTEXTO, req_buf);
+    enviar_paquete(req, fd_memory);
+    paquete_destruir(req);
+
+    t_paquete *resp = recibir_paquete(fd_memory);
+    if (resp == NULL){
+        log_error(logger,
+                  "obtener_contexto: Kernel Memory no respondió (PID %u) — abortando",
+                  pid);
+        exit(EXIT_FAILURE);
+    }
+    if (resp->codigo_operacion != OP_OBTENER_CONTEXTO){
+        log_error(logger,
+                  "obtener_contexto: opcode inesperado %d (esperado OP_OBTENER_CONTEXTO=%d)",
+                  resp->codigo_operacion, OP_OBTENER_CONTEXTO);
+        paquete_destruir(resp);
+        exit(EXIT_FAILURE);
+    }
+
+    t_buffer *b = resp->buffer;
+
+    uint32_t pid_wire = buffer_leer_uint32(b);
+    if (pid_wire != pid){
+        log_debug(logger,
+                  "obtener_contexto: pid en payload (%u) distinto al pedido (%u) — se usan datos recibidos",
+                  pid_wire, pid);
+    }
+
+    t_cpu_context *ctx = contexto_crear();
+    if (ctx == NULL){
+        log_error(logger, "obtener_contexto: contexto_crear falló (PID %u)", pid);
+        paquete_destruir(resp);
+        exit(EXIT_FAILURE);
+    }
+
+    ctx->pc  = buffer_leer_uint32(b);
+    ctx->ax  = buffer_leer_uint8(b);
+    ctx->bx  = buffer_leer_uint8(b);
+    ctx->cx  = buffer_leer_uint8(b);
+    ctx->dx  = buffer_leer_uint8(b);
+    ctx->eax = buffer_leer_uint32(b);
+    ctx->ebx = buffer_leer_uint32(b);
+    ctx->ecx = buffer_leer_uint32(b);
+    ctx->edx = buffer_leer_uint32(b);
+    ctx->si  = buffer_leer_uint32(b);
+    ctx->di  = buffer_leer_uint32(b);
+
+    uint32_t n = buffer_leer_uint32(b);
+    for (uint32_t i = 0; i < n; i++){
+        t_segmento *seg = malloc(sizeof(t_segmento));
+        if (seg == NULL){
+            log_error(logger, "obtener_contexto: malloc segmento falló (PID %u)", pid);
+            contexto_destruir(ctx);
+            paquete_destruir(resp);
+            exit(EXIT_FAILURE);
+        }
+        seg->id     = buffer_leer_uint32(b);
+        seg->base   = buffer_leer_uint32(b);
+        seg->limite = buffer_leer_uint32(b);
+        list_add(ctx->tabla_segmentos, seg);
+    }
+
+    paquete_destruir(resp);
+
+    log_debug(logger,
+              "obtener_contexto OK — PID pedido=%u, PC=%u, segmentos=%u",
+              pid, ctx->pc, n);
+
+    return ctx;
 }
 
 /*

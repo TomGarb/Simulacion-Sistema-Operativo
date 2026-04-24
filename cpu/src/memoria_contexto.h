@@ -22,6 +22,19 @@
 void actualizar_contexto(uint32_t pid, t_cpu_context *ctx);
 
 /*
+ * obtener_contexto — solicita a Kernel Memory el contexto persistido del PID
+ *                    tras un OP_DISPATCH (contratos §CPU↔Kernel Memory).
+ *
+ * Recibe: pid — proceso despachado.
+ * Retorna: puntero a t_cpu_context en heap (tabla de segmentos incluida);
+ *          el llamador debe liberar con contexto_destruir.
+ * Efecto: OP_OBTENER_CONTEXTO por fd_memory; bloquea en la respuesta.
+ *          Si Memory no responde, cierra el canal o viola protocolo: log_error
+ *          y exit(EXIT_FAILURE) (mismo criterio fatal que fetch_instruccion, D-12).
+ */
+t_cpu_context *obtener_contexto(uint32_t pid);
+
+/*
  * enviar_proceso_finalizado — notifica al Kernel Scheduler que el proceso
  *                             terminó con el motivo indicado.
  *

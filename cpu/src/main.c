@@ -5,6 +5,7 @@
 #include "fetch.h"
 #include "decode.h"
 #include "interrupt.h"
+#include "memoria_contexto.h"
 #include <conexion.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -50,11 +51,8 @@ main(int argc, char *argv[]){
                 pid_actual = buffer_leer_uint32(paquete->buffer);
                 log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid_actual);
 
-                /* TODO (Check 2): obtener_contexto(pid) → recuperar contexto real.
-                 * Mock: contexto nuevo con todos los registros en 0 y PC=0
-                 * (DECISIÓN D-15). Se liberará cuando se devuelva el control
-                 * por syscall, interrupción o finalización. */
-                contexto_actual = contexto_crear();
+                /* Gestión de contexto: restaurar desde Kernel Memory (D-19). */
+                contexto_actual = obtener_contexto(pid_actual);
 
                 /* Ciclo de instrucción: Fetch → Decode → Execute → Check Interrupt.
                  * Termina cuando un ejecutor setea debe_devolver_control (syscall)
@@ -89,13 +87,12 @@ main(int argc, char *argv[]){
                      * socket del Scheduler no tiene interrupción pendiente para este
                      * PID, así que omitimos el check para evitar lecturas innecesarias.
                      */
-                    if (!debe_devolver_control && check_interrupt(fd_scheduler, pid_actual)){
+                    if (!debe_devolver_control
+                        && check_interrupt(fd_scheduler, pid_actual, contexto_actual)){
                         debe_devolver_control = true;
                     }
                 }
 
-                /* TODO (Check 2): actualizar_contexto(pid, contexto_actual) antes de
-                 * liberarlo, como parte del hito "Gestión de contexto". */
                 contexto_destruir(contexto_actual);
                 contexto_actual = NULL;
                 break;

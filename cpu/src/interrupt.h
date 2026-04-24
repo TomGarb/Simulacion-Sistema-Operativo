@@ -15,6 +15,8 @@
  *          OP_PROCESO_DESALOJADO (41): mismo payload, enviado como respuesta.
  */
 
+#include "contexto.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -38,11 +40,12 @@ typedef enum {
  * Recibe:
  *   fd_kernel_scheduler — socket hacia el Kernel Scheduler.
  *   current_pid         — PID del proceso actualmente en ejecución.
+ *   contexto            — contexto del proceso (registros + tabla); se persiste
+ *                         en Kernel Memory antes de OP_PROCESO_DESALOJADO.
  *
  * Retorna:
- *   true  — había una interrupción válida para current_pid; el contexto fue
- *           (TODO) actualizado en Kernel Memory y OP_PROCESO_DESALOJADO fue
- *           enviado al Scheduler.
+ *   true  — había una interrupción válida para current_pid; se llamó a
+ *           actualizar_contexto y OP_PROCESO_DESALOJADO fue enviado al Scheduler.
  *   false — no había interrupción, el PID no coincidía, opcode inesperado tras
  *           leer un paquete completo, o fallo de red. Si el stream queda
  *           desincronizado respecto a [opcode|size|payload], cierra el socket
@@ -58,7 +61,7 @@ typedef enum {
  *      false (sin cierre: el stream sigue alineado).
  *   4. Lee {pid, motivo}. Si pid != current_pid → descarta (log_debug), false.
  *   5. Log INFO obligatorio "## Interrupción recibida" (SDD §6).
- *   6. TODO: actualizar_contexto — pendiente del hito de Gestión de contexto.
+ *   6. actualizar_contexto(current_pid, contexto) vía Kernel Memory (CI-NOTA-3).
  *   7. Envía OP_PROCESO_DESALOJADO {current_pid, motivo}.
  *   8. Retorna true.
  *
@@ -66,6 +69,7 @@ typedef enum {
  *         o FIN (CI-NOTA-2). El llamador debe setear debe_devolver_control = true
  *         cuando la función retorna true.
  * ------------------------------------------------------------------------- */
-bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid);
+bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
+                     t_cpu_context *contexto);
 
 #endif /* INTERRUPT_H_ */

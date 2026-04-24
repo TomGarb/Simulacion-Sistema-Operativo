@@ -80,7 +80,7 @@ Unificar como se comunican los modulos para que la implementacion pueda dividirs
 - `seg_fault(pid)`
 
 ### CPU <-> Kernel Memory
-- `obtener_contexto(pid)`
+- `obtener_contexto(pid)` — CPU envía `OP_OBTENER_CONTEXTO` (50) con payload `{uint32_t pid}`. Kernel Memory responde con el mismo opcode y payload binario alineado con `buffer_agregar_contexto` / `actualizar_contexto` (registros + tabla de segmentos: tercer campo por segmento es `tamanio` en utils y `limite` en la CPU). Fallo de red u opcode inesperado: la CPU aborta (`EXIT_FAILURE`), criterio análogo a Fetch (D-19 CPU).
 - `actualizar_contexto(pid, contexto)`
 - `obtener_instruccion(pid, pc)` — CPU envía `OP_OBTENER_INSTRUCCION` con payload `{uint32_t pid, uint32_t pc}`. Kernel Memory responde con el mismo opcode `OP_OBTENER_INSTRUCCION` y payload `{string instruccion}` (length-prefixed via `buffer_agregar_string`). Si el PC no es válido se asume que el Scheduler garantiza rango correcto; no hay opcode de error específico en Checkpoint 2. (Decisión D-12 del módulo CPU)
 - `obtener_sticks()` — CPU envía `OP_OBTENER_STICKS` (sin payload); Kernel Memory responde con `OP_LISTA_STICKS` cuyo payload es: `uint32_t cantidad` seguido de `cantidad` entradas de `{uint32_t stick_id, uint32_t tamanio, string ip, string puerto}`. Kernel Memory debe implementar el handler de este opcode. (Decisión D-11 del módulo CPU)

@@ -144,6 +144,18 @@
 
 ---
 
+### D-19 — `obtener_contexto` al `OP_DISPATCH` (CPU → Kernel Memory)
+- **Fecha**: 24-04-2026
+- **Decisión**:
+  - Tras leer `pid_actual` del `OP_DISPATCH`, la CPU llama a `obtener_contexto(pid_actual)` en `memoria_contexto.c`: envía `OP_OBTENER_CONTEXTO` (50) con payload `{uint32_t pid}`; espera respuesta con el **mismo opcode** y payload binario **idéntico** al wire de `actualizar_contexto` / `buffer_agregar_contexto` en utils (pid + PC + registros + `cant_seg` + por cada segmento `id`, `base`, tercer `uint32_t` almacenado como `limite` en `t_segmento` de la CPU).
+  - Si `recibir_paquete` devuelve `NULL` o el opcode no es `OP_OBTENER_CONTEXTO`: `log_error` y `exit(EXIT_FAILURE)` (mismo criterio fatal que `fetch_instruccion`, D-12).
+  - Si el `pid` en el payload difiere del pedido: `log_debug` y se usan los datos recibidos (Kernel Memory es autoridad del snapshot).
+- **Justificación**: Cierra la restauración de contexto en el dispatch; deserialización espejo de `actualizar_contexto` sin incluir `estructuras.h` (D-18). Fallo fatal evita ejecutar con estado inconsistente ante Memory caído o protocolo roto.
+- **Impacto**: `cpu/src/memoria_contexto.c`, `cpu/src/memoria_contexto.h`, `cpu/src/main.c`, `docs/planificacion-tp/contratos-integracion.md`, `cpu/tests/test_pipeline.c`.
+- **Estado**: Activa
+
+---
+
 ### D-15 — Contexto global de ejecución y flags de ciclo
 - **Fecha**: 21-04-2026
 - **Decisión**: Se agregan al módulo `globals` las siguientes variables globales, usadas durante la ejecución de un ciclo de instrucción:
@@ -152,9 +164,9 @@
   - `bool pc_modificado` — flag que los ejecutores setean cuando modifican `PC` directamente (p. ej. `JNZ`), para que el bucle principal omita el incremento automático `PC += 1` (SDD §3 y §4).
   - `bool debe_devolver_control` — flag que los ejecutores de syscalls setean en `true` para que el bucle principal termine el ciclo y espere un nuevo `OP_DISPATCH` del Scheduler (SDD §4.3).
 
-  D-13 ya anticipaba la globalización del contexto ("el contexto se hará global en el hito de gestión de contexto"). Esta decisión lo formaliza antes de tiempo porque los ejecutores lo requieren. La gestión de contexto real (serialización y request/response con Kernel Memory vía `OP_OBTENER_CONTEXTO` / `OP_ACTUALIZAR_CONTEXTO`) sigue siendo su propio hito.
+  D-13 ya anticipaba la globalización del contexto ("el contexto se hará global en el hito de gestión de contexto"). Esta decisión lo formaliza antes de tiempo porque los ejecutores lo requieren. La gestión de contexto con Kernel Memory usa `OP_OBTENER_CONTEXTO` al dispatch y `OP_ACTUALIZAR_CONTEXTO` al ceder control (D-19, D-18).
 
-  En Checkpoint 2, el contexto se inicializa en `main.c` dentro del `case OP_DISPATCH` con todos los registros en 0 y PC=0 (mock), hasta que `obtener_contexto(pid)` esté implementado. Esto permite validar los ejecutores sin depender del hito de gestión de contexto.
+  **Revisión 24-04-2026:** el mock `contexto_crear()` en `OP_DISPATCH` fue reemplazado por `obtener_contexto(pid_actual)` (D-19).
 - **Justificación**: Los ejecutores deben acceder al estado del proceso y sus efectos (modificación de PC, pedido de syscall) deben ser observables desde el bucle principal. La alternativa (pasar el contexto como parámetro y cambiar la firma del ejecutor a un struct de retorno) contradiría D-13, que fijó `typedef void (*ejecutor_t)(t_instruccion *)`. Globalizar es correcto porque **una sola CPU ejecuta un único proceso a la vez** (no hay concurrencia entre ejecutores); no introduce condiciones de carrera.
 - **Impacto**: `cpu/src/globals.h`, `cpu/src/globals.c`, `cpu/src/main.c`, todos los ejecutores.
 - **Estado**: Activa
@@ -168,14 +180,14 @@
   2. Si hay datos, leer `size` (4 bytes, `MSG_WAITALL`) y luego el payload (`MSG_WAITALL`). Si cualquiera de esos `recv` falla tras haber consumido el opcode (o el opcode vino incompleto con `MSG_DONTWAIT`), se **cierra** el socket del Scheduler y se asigna `fd_scheduler = -1` para no reutilizar un stream desalineado con `recibir_paquete` (CI-NOTA-2). `main.c` corta el ciclo interno con `fd_scheduler >= 0`.
   3. Validar opcode `OP_INTERRUMPIR`; cualquier otro logea `log_error` y retorna `false` **sin** cerrar el socket (el paquete leído era autocontenido y el stream sigue alineado).
   4. Leer `{pid, motivo}`. Si `pid != current_pid`, descartar con `log_debug` y retornar `false`.
-  5. Si coincide: emitir `log_info "## Interrupción recibida"`, TODO `actualizar_contexto`, enviar `OP_PROCESO_DESALOJADO {pid, motivo}`, retornar `true`.
-  - **Firma**: `bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)`. Recibe los datos necesarios como parámetros en lugar de leer globals, para que la función sea testeable y no acople implícitamente con D-15. `main.c` es el único responsable de setear `debe_devolver_control = true` al recibir `true`.
+  5. Si coincide: emitir `log_info "## Interrupción recibida"`, `actualizar_contexto(current_pid, contexto)` (CI-NOTA-3), enviar `OP_PROCESO_DESALOJADO {pid, motivo}`, retornar `true`.
+  - **Firma**: `bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid, t_cpu_context *contexto)`. Recibe `fd` y `pid` como en la versión anterior; el puntero a contexto evita leer `contexto_actual` desde globals y permite testear la persistencia. `main.c` es el único responsable de setear `debe_devolver_control = true` al recibir `true`.
   - **No se usa `MSG_PEEK`**: se lee el opcode directamente con `MSG_DONTWAIT`, lo que simplifica el flujo (un solo recv no bloqueante) y evita la doble lectura que implicaba MSG_PEEK + `recibir_paquete`.
   - **El socket global `fd_scheduler` no se modifica a no-bloqueante**: el resto de las operaciones sobre ese socket (espera de `OP_DISPATCH` en el bucle externo) deben seguir siendo bloqueantes. Usar `MSG_DONTWAIT` por llamada en lugar de `fcntl(O_NONBLOCK)` garantiza esto.
   - **Motivos soportados** (enum `t_motivo_interrupcion` en `interrupt.h`, consistente con `docs/planificacion-tp/contratos-integracion.md §Motivos tipados`): `MOTIVO_FIN_QUANTUM=0`, `MOTIVO_DESALOJO_PRIORIDAD=1`, `MOTIVO_COMPACTACION=2`. La CPU no interpreta el motivo: lo reenvía tal cual en `OP_PROCESO_DESALOJADO`.
 - **Justificación**: El SDD §4.4 exige que la detección **no bloquee el ciclo de instrucción**. `MSG_DONTWAIT` por llamada es preferible a `O_NONBLOCK` global (que rompería el `recv` bloqueante de `OP_DISPATCH`) y preferible a hilos (complejidad extra, sincronización, difícil de defender en coloquio). La firma con parámetros explícitos (`int fd`, `uint32_t pid`) es más limpia que acceder a globals dentro de la función, y permite que `main.c` sea el único responsable del estado del ciclo.
 - **Impacto**: `cpu/src/interrupt.h`, `cpu/src/interrupt.c`, `cpu/src/main.c` (integración en el bucle), Kernel Scheduler (debe enviar `OP_INTERRUMPIR` con el formato definido en D-16 y recibir `OP_PROCESO_DESALOJADO`).
-- **Estado**: Activa (CI-NOTA-1 y CI-NOTA-2 en `interrupt.c` + condición de bucle en `main.c`)
+- **Estado**: Activa (CI-NOTA-1, CI-NOTA-2 y CI-NOTA-3 en `interrupt.c` + condición de bucle en `main.c`)
 
 ---
 
