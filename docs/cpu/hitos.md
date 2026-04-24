@@ -22,10 +22,11 @@
 - [x] Execute: syscalls (serializar `OP_SYSCALL` y enviar al Scheduler) (D-14)
 - [x] Check Interrupt: detectar y procesar interrupciones del Scheduler (D-02, D-16; `interrupt.c`)
       — Verificación 2026-04-21: ubicación en el ciclo OK (post-Execute, post-PC+=1, pre-Fetch siguiente). Firma y flujo cumplen SDD §4.4. Short-circuit si `debe_devolver_control` ya es true: correcto (no drena interrupciones de otros PIDs).
-      - [ ] CI-NOTA-1: discriminar `EAGAIN/EWOULDBLOCK` del resto de errores en `recv` inicial (`interrupt.c` L23-27). Hoy `bytes <= 0` colapsa los tres casos (sin datos / error real / peer cerró FIN) en un `return false` silencioso. Agregar `log_error` para `errno != EAGAIN && errno != EWOULDBLOCK` y para `bytes == 0`.
-      - [ ] CI-NOTA-2: desincronización del stream si `recv` del `size`/`payload` falla tras haber consumido el opcode (`interrupt.c` L36-57). Caso borde de desconexión; evaluar si corresponde cerrar el socket o marcarlo como inválido para evitar un paquete mal-formado tras reconexión.
+      - [x] CI-NOTA-1: discriminar `EAGAIN/EWOULDBLOCK` del resto de errores en `recv` inicial (`interrupt.c`). `log_error` si `bytes == 0` (FIN) o si `errno` no es would-block; sin log en would-block.
+      - [x] CI-NOTA-2: si falla `recv` de tamaño o payload tras consumir el opcode (o opcode parcial / FIN / error duro en el primer `recv`), se cierra el socket y `fd_scheduler = -1`; `main` corta el ciclo interno con `fd_scheduler >= 0` y evita `close(-1)` al salir.
       - [ ] CI-NOTA-3: `actualizar_contexto(pid_actual, contexto_actual)` pendiente antes de enviar `OP_PROCESO_DESALOJADO` (`interrupt.c` L88-93). Bloqueado por hito "Gestión de contexto".
 - [ ] Gestión de contexto: guardar/restaurar registros con Kernel Memory (mock)
+      — Parcial 2026-04-24: `OP_ACTUALIZAR_CONTEXTO` desde `memoria_contexto.c` en syscalls (pre-`OP_SYSCALL`, PC siguiente) y en `EXIT` (PC en línea EXIT) + `OP_PROCESO_FINALIZADO` FIN_SUCCESS. Pendiente: `obtener_contexto` al dispatch; `actualizar_contexto` en `interrupt.c` (CI-NOTA-3).
 - [ ] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida
       — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción recibida ✓ (en interrupt.c)
 
@@ -66,3 +67,6 @@
 | 2026-04-21 | Check Interrupt (`interrupt.c/h`)               | D-02: `MSG_DONTWAIT \| MSG_PEEK` sobre fd_scheduler al final de cada ciclo. D-16: OP_INTERRUMPIR/OP_PROCESO_DESALOJADO con `{pid, motivo}`. Log INFO "## Interrupción recibida"; descarte si PID no coincide. TODO: `actualizar_contexto` pendiente del hito de Gestión de contexto. Dependencia: Scheduler debe enviar OP_INTERRUMPIR. |
 | 2026-04-21 | Auditoría Check Interrupt vs enunciado          | Orden del ciclo F→D→E→CI verificado en `main.c` L63-95 (CI es última operación de la iteración; nunca en medio). Firma, MSG_DONTWAIT local, descarte por PID y log INFO: OK. Pendientes registrados como CI-NOTA-1 (discriminar EAGAIN), CI-NOTA-2 (desync de stream en recv corto), CI-NOTA-3 (actualizar_contexto) en el item Check Interrupt. |
 | 2026-04-22 | PC+=1 si la instrucción no modificó PC (SDD §4) | Ya implementado en `main.c` (`pc_modificado` al inicio del ciclo; `PC+=1` tras Execute si `!pc_modificado`). Completado: escrituras a `PC` vía `registro_escribir` marcan `pc_modificado` (D-17) para `SET`/`SUM`/`SUB` con destino `PC`. |
+| 2026-04-24 | INIT_PROC (validación 2 params + syscall); EXIT (`actualizar_contexto` + `OP_PROCESO_FINALIZADO` FIN_SUCCESS) | D-18; `memoria_contexto.c`; persistencia previa a `OP_SYSCALL` en `enviar_syscall`. |
+| 2026-04-24 | CI-NOTA-1 (`interrupt.c`) | `recv` inicial: `bytes==0` → log_error (FIN); `EAGAIN`/`EWOULDBLOCK` → false silencioso; otro errno → log_error con `strerror`. |
+| 2026-04-24 | CI-NOTA-2 (`interrupt.c` + `main.c`) | Tras opcode leído: fallo en size/payload → cierre + `fd_scheduler=-1`. Opcode parcial (1–3 B) o FIN/error duro en recv opcode → idem. Opcode inesperado con paquete completo → sin cierre. |

@@ -3,13 +3,43 @@
 
 #include <conexion.h>
 #include <errno.h>
+#include <stdint.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <stdint.h>
+#include <unistd.h>
+
+/*
+ * cerrar_scheduler_stream_invalido — ante TCP truncado o opcode parcial,
+ *                                    cierra el fd del Scheduler y, si coincide
+ *                                    con el global, lo marca -1 para que main
+ *                                    no siga leyendo un stream desalineado
+ *                                    respecto a recibir_paquete (CI-NOTA-2).
+ *
+ * Recibe: fd — descriptor leído en check_interrupt; fase — texto para el log.
+ * Retorna: void.
+ * Efecto: close(fd) si fd >= 0; si fd == fd_scheduler entonces fd_scheduler = -1.
+ */
+static void cerrar_scheduler_stream_invalido(int fd, const char *fase){
+    log_error(logger,
+              "check_interrupt: %s — stream inconsistente con el framing "
+              "[opcode|size|payload]; cerrando conexión con el Scheduler",
+              fase);
+    if (fd >= 0){
+        close(fd);
+    }
+    if (fd == fd_scheduler){
+        fd_scheduler = -1;
+    }
+}
 
 bool
 check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
 {
+    if (fd_kernel_scheduler < 0){
+        return false;
+    }
+
     /*
      * Paso 1 — recv no bloqueante del opcode (D-02).
      *
@@ -21,8 +51,29 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
      */
     uint32_t op;
     ssize_t bytes = recv(fd_kernel_scheduler, &op, sizeof(uint32_t), MSG_DONTWAIT);
-    if (bytes <= 0){
-        /* EAGAIN/EWOULDBLOCK → no hay interrupción pendiente. */
+    if (bytes == 0){
+        log_error(logger,
+                  "check_interrupt: recv opcode — el Scheduler cerró la conexión (FIN)");
+        cerrar_scheduler_stream_invalido(fd_kernel_scheduler, "recv opcode (FIN)");
+        return false;
+    }
+    if (bytes < 0){
+        if (errno == EAGAIN || errno == EWOULDBLOCK){
+            /* Sin datos en la cola: no hay interrupción pendiente (CI-NOTA-1). */
+            return false;
+        }
+        log_error(logger,
+                  "check_interrupt: recv opcode — error: %s (errno=%d)",
+                  strerror(errno), errno);
+        cerrar_scheduler_stream_invalido(fd_kernel_scheduler,
+                                       "recv opcode (error distinto de would-block)");
+        return false;
+    }
+
+    if (bytes > 0 && bytes != (ssize_t) sizeof(uint32_t)){
+        cerrar_scheduler_stream_invalido(
+            fd_kernel_scheduler,
+            "recv opcode incompleto (MSG_DONTWAIT puede dejar TCP parcial)");
         return false;
     }
 
@@ -37,7 +88,11 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
     bytes = recv(fd_kernel_scheduler, &size, sizeof(uint32_t), MSG_WAITALL);
     if (bytes <= 0){
         log_error(logger,
-                  "check_interrupt: error leyendo tamaño del paquete (conexión cerrada)");
+                  "check_interrupt: recv tamaño — fallo tras consumir opcode "
+                  "(bytes=%zd, errno=%d %s)",
+                  bytes, errno, bytes < 0 ? strerror(errno) : "FIN");
+        cerrar_scheduler_stream_invalido(fd_kernel_scheduler,
+                                           "recv tamaño del paquete");
         return false;
     }
 
@@ -50,8 +105,12 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)
         bytes = recv(fd_kernel_scheduler, buffer->stream, size, MSG_WAITALL);
         if (bytes <= 0){
             log_error(logger,
-                      "check_interrupt: error leyendo payload (conexión cerrada)");
+                      "check_interrupt: recv payload — fallo tras opcode y tamaño "
+                      "(bytes=%zd, errno=%d %s)",
+                      bytes, errno, bytes < 0 ? strerror(errno) : "FIN");
             buffer_destruir(buffer);
+            cerrar_scheduler_stream_invalido(fd_kernel_scheduler,
+                                             "recv payload del paquete");
             return false;
         }
     }

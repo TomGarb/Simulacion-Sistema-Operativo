@@ -60,7 +60,7 @@ main(int argc, char *argv[]){
                  * Termina cuando un ejecutor setea debe_devolver_control (syscall)
                  * o cuando check_interrupt detecta una interrupción para pid_actual. */
                 debe_devolver_control = false;
-                while (!debe_devolver_control){
+                while (!debe_devolver_control && fd_scheduler >= 0){
                     pc_modificado = false;
 
                     char *texto = fetch_instruccion(pid_actual, contexto_actual->pc);
@@ -109,7 +109,10 @@ main(int argc, char *argv[]){
 
     log_info(logger, "Conexión con Kernel Scheduler cerrada — CPU terminando");
 
-    close(fd_scheduler);
+    if (fd_scheduler >= 0){
+        close(fd_scheduler);
+        fd_scheduler = -1;
+    }
     close(fd_memory);
 
     liberar_globals();

@@ -43,22 +43,28 @@ typedef enum {
  *   true  — había una interrupción válida para current_pid; el contexto fue
  *           (TODO) actualizado en Kernel Memory y OP_PROCESO_DESALOJADO fue
  *           enviado al Scheduler.
- *   false — no había interrupción, el PID no coincidía, o hubo un error de
- *           protocolo recuperable. El ciclo de instrucción puede continuar.
+ *   false — no había interrupción, el PID no coincidía, opcode inesperado tras
+ *           leer un paquete completo, o fallo de red. Si el stream queda
+ *           desincronizado respecto a [opcode|size|payload], cierra el socket
+ *           y deja fd_scheduler = -1 (CI-NOTA-2); main corta el ciclo interno.
  *
  * Flujo (D-02):
- *   1. recv(fd, &op, 4, MSG_DONTWAIT). errno=EAGAIN → retorna false.
- *   2. Lee size + payload con MSG_WAITALL (bloqueante; el Scheduler ya envió
- *      el paquete completo en una sola operación).
- *   3. Valida opcode OP_INTERRUMPIR; otro opcode → log_error, retorna false.
+ *   1. recv(fd, &op, 4, MSG_DONTWAIT). fd<0 → false. EAGAIN/EWOULDBLOCK → false.
+ *      bytes==0, errno grave, u opcode parcial (1..3 bytes) → log_error,
+ *      cierre del socket y false.
+ *   2. Lee size + payload con MSG_WAITALL. Fallo → log_error, cierre del socket,
+ *      false (no se reutiliza el fd con stream corrupto).
+ *   3. Opcode distinto de OP_INTERRUMPIR tras paquete completo → log_error,
+ *      false (sin cierre: el stream sigue alineado).
  *   4. Lee {pid, motivo}. Si pid != current_pid → descarta (log_debug), false.
  *   5. Log INFO obligatorio "## Interrupción recibida" (SDD §6).
  *   6. TODO: actualizar_contexto — pendiente del hito de Gestión de contexto.
  *   7. Envía OP_PROCESO_DESALOJADO {current_pid, motivo}.
  *   8. Retorna true.
  *
- * Efecto: no modifica ningún global. Es responsabilidad del llamador setear
- *         debe_devolver_control = true cuando la función retorna true.
+ * Efecto: puede asignar fd_scheduler = -1 y cerrar el socket ante desincronización
+ *         o FIN (CI-NOTA-2). El llamador debe setear debe_devolver_control = true
+ *         cuando la función retorna true.
  * ------------------------------------------------------------------------- */
 bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid);
 

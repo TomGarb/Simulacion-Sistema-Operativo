@@ -109,7 +109,7 @@
   - `uint32_t cantidad_parametros` — número de parámetros que siguen.
   - Por cada parámetro: `{uint32_t length, length bytes}` via `buffer_agregar_string` (los parámetros viajan como strings sin interpretar, tal como los recibió el parser de `decode.c`; la conversión a numérico la hace el Scheduler según el `tipo_syscall`).
 
-  Esta decisión incluye a **EXIT**: se envía como `OP_SYSCALL` con `tipo_syscall = SYSCALL_EXIT` y `cantidad_parametros = 0`. El Scheduler interpreta `SYSCALL_EXIT` como una finalización voluntaria (equivalente a `proceso_finalizado(pid, FIN_EXIT)`). No se usa `OP_PROCESO_FINALIZADO` desde la CPU para `EXIT` para mantener uniformidad en el dispatcher de syscalls del Scheduler.
+  La instrucción **EXIT** no usa `OP_SYSCALL` (ver **D-18**). El valor `SYSCALL_EXIT=9` permanece en el enum por compatibilidad de protocolo y documentación.
 
   Valores numéricos explícitos del enum `t_tipo_syscall` (no dependen del orden de `t_opcode`):
   | Constante | Valor | Parámetros esperados (strings) |
@@ -123,9 +123,23 @@
   | `SYSCALL_STDOUT`       | 6 | `RegDir`, `RegTam` (nombres de registro, no valores) |
   | `SYSCALL_STDIN`        | 7 | `RegDir`, `RegTam` |
   | `SYSCALL_INIT_PROC`    | 8 | `Archivo`, `Prioridad` |
-  | `SYSCALL_EXIT`         | 9 | — |
+  | `SYSCALL_EXIT`         | 9 | reservado (no usado por la CPU para EXIT) |
+
+  Antes de enviar `OP_SYSCALL`, la CPU persiste el contexto en Kernel Memory (`OP_ACTUALIZAR_CONTEXTO`) con el **PC ya incrementado** a la instrucción siguiente (coherente con reanudar tras atender la syscall). Ver **D-18** para el detalle de implementación compartida con `enviar_syscall` en `execute.c`.
 - **Justificación**: Un único opcode + payload genérico simplifica el handler del Scheduler (un solo `switch` sobre `tipo_syscall`) y evita proliferar opcodes de red por cada variante. Pasar los parámetros como strings difiere la interpretación al Scheduler (que conoce el tipo), siendo consistente con D-13 (el parser de CPU no interpreta parámetros). Los valores numéricos explícitos desacoplan el protocolo de los números internos de `t_opcode`, permitiendo reordenar el enum de CPU sin romper compatibilidad. Para `STDOUT`/`STDIN`, **los nombres de registro** viajan (no los valores resueltos): el SDD §4.3.2 indica que "la CPU extrae la dirección lógica y el tamaño directamente de los registros indicados"; sin embargo, el contexto ya se habrá actualizado en Kernel Memory antes de la syscall (D-15), y el Scheduler puede pedírselos a Memory. **Para Checkpoint 2 se difiere esa resolución y se envían los nombres**; la alternativa (resolver en CPU y enviar los valores) se re-evaluará cuando se implemente STDIN/STDOUT end-to-end.
-- **Impacto**: `cpu/src/execute.h`, `cpu/src/execute.c`, `docs/planificacion-tp/contratos-integracion.md`, Kernel Scheduler (handler de `OP_SYSCALL`).
+- **Impacto**: `cpu/src/execute.h`, `cpu/src/execute.c`, `cpu/src/memoria_contexto.c`, `docs/planificacion-tp/contratos-integracion.md`, Kernel Scheduler (handlers de `OP_SYSCALL`, `OP_PROCESO_FINALIZADO`).
+- **Estado**: Activa (revisada 24-04-2026 — EXIT y persistencia previa a syscall)
+
+---
+
+### D-18 — INIT_PROC, EXIT y persistencia de contexto ante syscalls
+- **Fecha**: 24-04-2026
+- **Decisión**:
+  - **INIT_PROC**: si `cantidad_parametros != 2`, se emite `log_error` y no se envía `OP_SYSCALL` (no se setea `debe_devolver_control`). Si hay dos parámetros, se envía `SYSCALL_INIT_PROC` con los strings `Archivo` y `Prioridad` tal cual el parser (SDD §4.3.2).
+  - **EXIT**: se persiste el contexto con `OP_ACTUALIZAR_CONTEXTO` **sin** pre-incrementar el PC (el PC guardado es el de la línea `EXIT`). Luego la CPU envía `OP_PROCESO_FINALIZADO` con payload `{pid, FIN_SUCCESS}` (`FIN_SUCCESS = 0`, `t_motivo_finalizacion` en utils). Se setea `pc_modificado` y `debe_devolver_control` para salir del ciclo sin aplicar un segundo `PC+=1` en `main.c`.
+  - **Resto de syscalls**: dentro de `enviar_syscall`, antes de armar `OP_SYSCALL`, se aplica el mismo criterio que el incremento post-Execute si `!pc_modificado`, se marca `pc_modificado`, y se llama a `actualizar_contexto` para cumplir SDD §4.3.2 y contratos §secuencia (“actualiza contexto en kernel_memory cada vez que devuelve el control por syscall”).
+- **Justificación**: El contrato de integración §Motivos tipados exige `SUCCESS` como fin de proceso voluntario. `OP_PROCESO_FINALIZADO` transporta explícitamente ese motivo; el Scheduler puede distinguirlo de `FIN_EXIT` u otros sin sobrecargar el payload de `OP_SYSCALL`. La serialización de contexto replica el formato de `buffer_agregar_contexto` (utils) en `memoria_contexto.c` para no incluir `estructuras.h` junto a `contexto.h` (choque de `t_segmento`).
+- **Impacto**: `cpu/src/execute.c`, `cpu/src/memoria_contexto.c`, `cpu/src/memoria_contexto.h`, Kernel Scheduler (debe aceptar `OP_PROCESO_FINALIZADO` tras `EXIT`), Kernel Memory (ya soporta `OP_ACTUALIZAR_CONTEXTO`).
 - **Estado**: Activa
 
 ---
@@ -148,11 +162,11 @@
 ---
 
 ### D-02 — Estrategia de detección de interrupciones (Check Interrupt)
-- **Fecha**: 21-04-2026 (revisada 21-04-2026)
+- **Fecha**: 21-04-2026 (revisada 21-04-2026; recv inicial 24-04-2026 — CI-NOTA-1; cierre ante desync 24-04-2026 — CI-NOTA-2)
 - **Decisión**: La CPU detecta interrupciones del Scheduler mediante un `recv` **no bloqueante** (`MSG_DONTWAIT`) sobre `fd_scheduler`, ejecutado al final de cada iteración del ciclo de instrucción (tras Fetch → Decode → Execute y el posible `PC += 1`). El flujo exacto es:
-  1. `recv(fd_scheduler, &op, 4, MSG_DONTWAIT)` — no bloqueante. Si devuelve ≤ 0 (`EAGAIN`/`EWOULDBLOCK`), no hay interrupción: retornar `false` sin efectos.
-  2. Si hay datos, leer `size` (4 bytes, `MSG_WAITALL`) y luego el payload (`MSG_WAITALL`). El bloqueo en estos pasos está acotado porque el Scheduler envía el paquete completo en una única operación, por lo que los bytes restantes están ya en la cola del TCP.
-  3. Validar opcode `OP_INTERRUMPIR`; cualquier otro logea `log_error` y retorna `false`.
+  1. `recv(fd_scheduler, &op, 4, MSG_DONTWAIT)` — no bloqueante. `retorno == 0` → `log_error` (peer FIN), `false`. `retorno < 0` y `errno` es `EAGAIN` o `EWOULDBLOCK` → no hay datos, `false` sin log. `retorno < 0` con otro `errno` → `log_error` con `strerror`, `false`.
+  2. Si hay datos, leer `size` (4 bytes, `MSG_WAITALL`) y luego el payload (`MSG_WAITALL`). Si cualquiera de esos `recv` falla tras haber consumido el opcode (o el opcode vino incompleto con `MSG_DONTWAIT`), se **cierra** el socket del Scheduler y se asigna `fd_scheduler = -1` para no reutilizar un stream desalineado con `recibir_paquete` (CI-NOTA-2). `main.c` corta el ciclo interno con `fd_scheduler >= 0`.
+  3. Validar opcode `OP_INTERRUMPIR`; cualquier otro logea `log_error` y retorna `false` **sin** cerrar el socket (el paquete leído era autocontenido y el stream sigue alineado).
   4. Leer `{pid, motivo}`. Si `pid != current_pid`, descartar con `log_debug` y retornar `false`.
   5. Si coincide: emitir `log_info "## Interrupción recibida"`, TODO `actualizar_contexto`, enviar `OP_PROCESO_DESALOJADO {pid, motivo}`, retornar `true`.
   - **Firma**: `bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid)`. Recibe los datos necesarios como parámetros en lugar de leer globals, para que la función sea testeable y no acople implícitamente con D-15. `main.c` es el único responsable de setear `debe_devolver_control = true` al recibir `true`.
@@ -161,7 +175,7 @@
   - **Motivos soportados** (enum `t_motivo_interrupcion` en `interrupt.h`, consistente con `docs/planificacion-tp/contratos-integracion.md §Motivos tipados`): `MOTIVO_FIN_QUANTUM=0`, `MOTIVO_DESALOJO_PRIORIDAD=1`, `MOTIVO_COMPACTACION=2`. La CPU no interpreta el motivo: lo reenvía tal cual en `OP_PROCESO_DESALOJADO`.
 - **Justificación**: El SDD §4.4 exige que la detección **no bloquee el ciclo de instrucción**. `MSG_DONTWAIT` por llamada es preferible a `O_NONBLOCK` global (que rompería el `recv` bloqueante de `OP_DISPATCH`) y preferible a hilos (complejidad extra, sincronización, difícil de defender en coloquio). La firma con parámetros explícitos (`int fd`, `uint32_t pid`) es más limpia que acceder a globals dentro de la función, y permite que `main.c` sea el único responsable del estado del ciclo.
 - **Impacto**: `cpu/src/interrupt.h`, `cpu/src/interrupt.c`, `cpu/src/main.c` (integración en el bucle), Kernel Scheduler (debe enviar `OP_INTERRUMPIR` con el formato definido en D-16 y recibir `OP_PROCESO_DESALOJADO`).
-- **Estado**: Activa
+- **Estado**: Activa (CI-NOTA-1 y CI-NOTA-2 en `interrupt.c` + condición de bucle en `main.c`)
 
 ---
 

@@ -13,7 +13,7 @@
  * Decisiones aplicadas:
  *   D-09 — Resolución de registros por nombre via contexto.h.
  *   D-13 — Dispatch table estática + firma de ejecutor void(t_instruccion*).
- *   D-14 — Formato de OP_SYSCALL uniforme para todas las syscalls.
+ *   D-14 — Formato de OP_SYSCALL uniforme para syscalls (EXIT usa fin de proceso).
  *   D-15 — Contexto global + flags pc_modificado y debe_devolver_control.
  */
 
@@ -38,7 +38,7 @@ typedef enum {
     SYSCALL_STDOUT       = 6,
     SYSCALL_STDIN        = 7,
     SYSCALL_INIT_PROC    = 8,
-    SYSCALL_EXIT         = 9
+    SYSCALL_EXIT         = 9 /* reservado; EXIT usa OP_PROCESO_FINALIZADO (D-18). */
 } t_tipo_syscall;
 
 /* -------------------------------------------------------------------------
@@ -68,6 +68,7 @@ void ejecutar_sleep       (t_instruccion *instr);
 void ejecutar_stdout      (t_instruccion *instr);
 void ejecutar_stdin       (t_instruccion *instr);
 void ejecutar_init_proc   (t_instruccion *instr);
+/* EXIT: actualizar_contexto + OP_PROCESO_FINALIZADO (FIN_SUCCESS); no OP_SYSCALL. */
 void ejecutar_exit        (t_instruccion *instr);
 
 #endif /* EXECUTE_H_ */

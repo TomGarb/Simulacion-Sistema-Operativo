@@ -1,6 +1,7 @@
 #include "execute.h"
 #include "contexto.h"
 #include "globals.h"
+#include "memoria_contexto.h"
 
 #include <commons/string.h>
 #include <conexion.h>
@@ -164,6 +165,18 @@ void ejecutar_jnz(t_instruccion *instr){
  *                  Setea debe_devolver_control = true.
  * ------------------------------------------------------------------------- */
 static void enviar_syscall(t_tipo_syscall tipo, t_instruccion *instr){
+    /*
+     * SDD §4.3.2: persistir contexto antes de devolver control al Scheduler.
+     * El PC guardado debe ser el de la instrucción siguiente a la syscall
+     * (mismo efecto que el incremento post-Execute), por eso avanzamos aquí
+     * si el opcode aún no modificó PC y anulamos el segundo incremento en main.
+     */
+    if (!pc_modificado){
+        contexto_actual->pc += 1;
+    }
+    pc_modificado = true;
+    actualizar_contexto(pid_actual, contexto_actual);
+
     /* Calcular el tamaño total del payload para reservar el buffer. */
     uint32_t size = sizeof(uint32_t) * 3; /* pid + tipo + cantidad_parametros */
     for (uint32_t i = 0; i < instr->cantidad_parametros; i++){
@@ -235,9 +248,24 @@ void ejecutar_stdin(t_instruccion *instr){
 }
 
 void ejecutar_init_proc(t_instruccion *instr){
+    if (instr->cantidad_parametros != 2){
+        log_ejecucion(instr);
+        log_error(logger,
+                  "INIT_PROC requiere exactamente 2 parámetros (Archivo, Prioridad); recibidos: %u",
+                  instr->cantidad_parametros);
+        return;
+    }
     ejecutar_syscall_generica(SYSCALL_INIT_PROC, instr);
 }
 
 void ejecutar_exit(t_instruccion *instr){
-    ejecutar_syscall_generica(SYSCALL_EXIT, instr);
+    log_ejecucion(instr);
+    /*
+     * EXIT: persistir contexto con PC en la instrucción EXIT (sin pre-incremento
+     * de enviar_syscall). SDD §4.3.2: guardar en Memory; motivo SUCCESS al Scheduler.
+     */
+    actualizar_contexto(pid_actual, contexto_actual);
+    enviar_proceso_finalizado_success(pid_actual);
+    pc_modificado       = true;
+    debe_devolver_control = true;
 }
