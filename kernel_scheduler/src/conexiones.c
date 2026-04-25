@@ -40,6 +40,24 @@ static bool enviar_dispatch_socket(int cpu_fd, t_op_code op, uint32_t pid, uint3
 static bool enviar_interrupcion_socket(int cpu_fd, t_op_code op, uint32_t pid, uint32_t motivo, void *ctx);
 static void replanificar_cpu(t_conexiones_runtime *runtime);
 
+static bool reanudar_syscall_continua(t_conexiones_runtime *runtime, int fd_cpu, uint32_t pid)
+{
+    if (runtime == NULL || runtime->scheduler == NULL)
+    {
+        return false;
+    }
+
+    t_pcb *pcb = scheduler_buscar_pcb(runtime->scheduler, pid);
+    if (pcb == NULL || pcb->estado != ESTADO_EXEC)
+    {
+        return false;
+    }
+
+    t_scheduler_dispatch_sender enviar_dispatch = runtime->enviar_dispatch != NULL ?
+                                                   runtime->enviar_dispatch : enviar_dispatch_socket;
+    return enviar_dispatch(fd_cpu, OP_DISPATCH, pid, pcb->dispatch_generation, runtime->dispatch_ctx);
+}
+
 static bool recibir_paquete_con_timeout(int fd, int timeout_ms, t_paquete **paquete)
 {
     fd_set readfds;
@@ -284,6 +302,11 @@ bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, 
             if (resultado == SCHED_SYSCALL_BLOQUEA)
             {
                 despachar_io_de_syscall(runtime, request.tipo);
+            }
+            if (resultado == SCHED_SYSCALL_CONTINUA && !reanudar_syscall_continua(runtime, fd_cpu, request.pid))
+            {
+                liberar_parametros(parametros, request.cantidad_parametros);
+                return false;
             }
             if (resultado == SCHED_SYSCALL_CONTINUA || resultado == SCHED_SYSCALL_BLOQUEA || resultado == SCHED_SYSCALL_FINALIZA)
             {

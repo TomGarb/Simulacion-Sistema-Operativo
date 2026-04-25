@@ -41,8 +41,8 @@ main(int argc, char *argv[]){
      * recibir_paquete() usa MSG_WAITALL — no consume CPU mientras espera.
      * Devuelve NULL si el Scheduler cierra la conexión → salida limpia.
      *
-     * TODO (Check 2): implementar ciclo de instrucción dentro del case OP_DISPATCH.
-     * TODO (Check 2): implementar manejo de OP_INTERRUMPIR.
+     * Las interrupciones recibidas fuera de una ventana de ejecución se descartan:
+     * el Scheduler valida la generación al recibir el desalojo de CPU.
      */
     t_paquete *paquete;
     while ((paquete = recibir_paquete(fd_scheduler)) != NULL){
@@ -99,6 +99,9 @@ main(int argc, char *argv[]){
                 contexto_actual = NULL;
                 break;
             }
+            case OP_INTERRUMPIR:
+                log_debug(logger, "OP_INTERRUMPIR recibido sin proceso en ejecución — ignorado");
+                break;
             default:
                 log_debug(logger, "Opcode inesperado: %d — ignorado", paquete->codigo_operacion);
                 break;
