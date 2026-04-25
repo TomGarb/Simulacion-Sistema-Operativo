@@ -4,9 +4,18 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ci-health:
-    runs-on: ubuntu-latest
+    name: Required health check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -14,6 +23,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Cache CI dependencies
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache
+          key: ci-deps-${{ runner.os }}-${{ hashFiles('scripts/ci/install-deps.sh', 'scripts/ci/vendor/cspec/compat.c') }}
+          restore-keys: |
+            ci-deps-${{ runner.os }}-
 
       - name: Install Linux dependencies
         run: |
@@ -24,3 +41,68 @@ jobs:
         run: |
           set -euo pipefail
           make ci-check
+
+  checkpoint-2-advisory:
+    name: Checkpoint 2 advisory integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache CI dependencies
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache
+          key: ci-deps-${{ runner.os }}-${{ hashFiles('scripts/ci/install-deps.sh', 'scripts/ci/vendor/cspec/compat.c') }}
+          restore-keys: |
+            ci-deps-${{ runner.os }}-
+
+      - name: Install Linux dependencies
+        run: |
+          set -euo pipefail
+          bash scripts/ci/install-deps.sh
+
+      - name: Run checkpoint 2 advisory integration
+        env:
+          CI_ARTIFACTS_DIR: .ci-artifacts/cp2
+        run: |
+          set -euo pipefail
+          make ci-cp2
+
+      - name: Upload checkpoint 2 logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-2-advisory-logs
+          path: .ci-artifacts/cp2
+          if-no-files-found: ignore
+
+  static-analysis-advisory:
+    name: Static analysis advisory
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install analysis tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y shellcheck cppcheck
+
+      - name: Run advisory static analysis
+        run: |
+          set -euo pipefail
+          make ci-static

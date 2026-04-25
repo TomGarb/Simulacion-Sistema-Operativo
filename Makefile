@@ -6,7 +6,7 @@ CI_SMOKE_TARGETS = $(MODULES)
 
 MAKE ?= make --no-print-directory
 
-.PHONY: all clean ci-build ci-unit ci-smoke ci-integration ci-check ci-quick ci-all
+.PHONY: all clean ci-build ci-unit ci-smoke ci-integration ci-cp2 ci-static ci-advisory ci-check ci-quick ci-all
 all:
 	@for d in $(MODULES); do $(MAKE) -C $$d || exit 1; done
 
@@ -28,6 +28,16 @@ ci-smoke: ci-build
 ci-integration: ci-build
 	@printf '\n==> CI integration (CP1)\n'
 	@bash scripts/ci/integration-cp1.sh
+
+ci-cp2: ci-build
+	@printf '\n==> CI integration (CP2 advisory)\n'
+	@bash scripts/ci/integration-cp2.sh
+
+ci-static:
+	@printf '\n==> CI static analysis (advisory)\n'
+	@bash scripts/ci/static-analysis.sh
+
+ci-advisory: ci-static ci-cp2
 
 ci-check: ci-unit ci-smoke ci-integration
 

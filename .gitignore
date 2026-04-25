@@ -7,6 +7,10 @@
 # Agent Teams Lite
 .atl/
 
+# CI local/cache artifacts
+.ci-artifacts/
+.ci-cache/
+
 # Log files
 *.log
 
