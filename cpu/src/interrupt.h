@@ -70,6 +70,6 @@ typedef enum {
  *         cuando la función retorna true.
  * ------------------------------------------------------------------------- */
 bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
-                     t_cpu_context *contexto);
+                     uint32_t dispatch_generation, t_cpu_context *contexto);
 
 #endif /* INTERRUPT_H_ */

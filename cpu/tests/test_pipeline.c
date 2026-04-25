@@ -321,7 +321,7 @@ static int test_check_interrupt(void){
     ctx->pc  = 11u;
     ctx->eax = 5u;
 
-    bool r = check_interrupt(sched[0], 99u, ctx);
+    bool r = check_interrupt(sched[0], 99u, 7u, ctx);
     if (!r){
         fail("check_interrupt debería retornar true");
     }
@@ -342,8 +342,9 @@ static int test_check_interrupt(void){
     }
     uint32_t p = buffer_leer_uint32(des->buffer);
     uint32_t m = buffer_leer_uint32(des->buffer);
+    uint32_t g = buffer_leer_uint32(des->buffer);
     paquete_destruir(des);
-    if (p != 99u || m != (uint32_t) MOTIVO_FIN_QUANTUM){
+    if (p != 99u || m != (uint32_t) MOTIVO_FIN_QUANTUM || g != 7u){
         fail("payload OP_PROCESO_DESALOJADO incorrecto");
     }
 
@@ -393,7 +394,7 @@ static int test_check_interrupt_wrong_pid_discarded(void){
     paquete_destruir(intr);
 
     t_cpu_context *ctx = contexto_crear();
-    bool           r   = check_interrupt(sched[0], 2u, ctx);
+    bool           r   = check_interrupt(sched[0], 2u, 3u, ctx);
 
     if (r){
         fail("interrupción para otro PID no debería retornar true");
@@ -415,6 +416,88 @@ static int test_check_interrupt_wrong_pid_discarded(void){
     return 0;
 }
 
+static void assert_syscall_param(t_paquete *paquete, uint32_t pid, uint32_t tipo, const char *arg0, const char *arg1){
+    if (paquete == NULL || paquete->codigo_operacion != OP_SYSCALL){
+        fail("no llegó OP_SYSCALL al Scheduler");
+        return;
+    }
+
+    uint32_t pid_rx = buffer_leer_uint32(paquete->buffer);
+    uint32_t tipo_rx = buffer_leer_uint32(paquete->buffer);
+    uint32_t cantidad = buffer_leer_uint32(paquete->buffer);
+    uint32_t len0 = 0;
+    uint32_t len1 = 0;
+    char *param0 = buffer_leer_string(paquete->buffer, &len0);
+    char *param1 = buffer_leer_string(paquete->buffer, &len1);
+
+    if (pid_rx != pid || tipo_rx != tipo || cantidad != 2u ||
+        strcmp(param0, arg0) != 0 || strcmp(param1, arg1) != 0){
+        fail("OP_SYSCALL STDIN/STDOUT debe enviar dirección lógica y tamaño resueltos");
+    }
+
+    free(param0);
+    free(param1);
+}
+
+static int test_execute_stdout_stdin_resuelven_registros_en_payload(void){
+    int sched[2];
+    int mem[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sched) != 0
+        || socketpair(AF_UNIX, SOCK_STREAM, 0, mem) != 0){
+        perror("socketpair");
+        return 1;
+    }
+
+    fd_scheduler = sched[0];
+    fd_memory = mem[0];
+    pid_actual = 77u;
+
+    t_cpu_context *ctx = contexto_crear();
+    contexto_actual = ctx;
+    ctx->pc = 10u;
+    ctx->si = 4096u;
+    ctx->di = 8192u;
+    ctx->ax = 12u;
+    ctx->ebx = 128u;
+
+    pc_modificado = false;
+    debe_devolver_control = false;
+    t_instruccion *stdout_instr = decode_instruccion("STDOUT SI AX");
+    ejecutar_stdout(stdout_instr);
+    t_paquete *act_stdout = recibir_paquete(mem[1]);
+    if (act_stdout == NULL || act_stdout->codigo_operacion != OP_ACTUALIZAR_CONTEXTO){
+        fail("STDOUT debe persistir contexto antes de la syscall");
+    }
+    paquete_destruir(act_stdout);
+    t_paquete *sys_stdout = recibir_paquete(sched[1]);
+    assert_syscall_param(sys_stdout, 77u, (uint32_t) SYSCALL_STDOUT, "4096", "12");
+    paquete_destruir(sys_stdout);
+    instruccion_destruir(stdout_instr);
+
+    pc_modificado = false;
+    debe_devolver_control = false;
+    t_instruccion *stdin_instr = decode_instruccion("STDIN DI EBX");
+    ejecutar_stdin(stdin_instr);
+    t_paquete *act_stdin = recibir_paquete(mem[1]);
+    if (act_stdin == NULL || act_stdin->codigo_operacion != OP_ACTUALIZAR_CONTEXTO){
+        fail("STDIN debe persistir contexto antes de la syscall");
+    }
+    paquete_destruir(act_stdin);
+    t_paquete *sys_stdin = recibir_paquete(sched[1]);
+    assert_syscall_param(sys_stdin, 77u, (uint32_t) SYSCALL_STDIN, "8192", "128");
+    paquete_destruir(sys_stdin);
+    instruccion_destruir(stdin_instr);
+
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    close(sched[0]);
+    close(sched[1]);
+    close(mem[0]);
+    close(mem[1]);
+    fd_scheduler = fd_memory = -1;
+    return 0;
+}
+
 int main(void){
     failures = 0;
 
@@ -429,6 +512,7 @@ int main(void){
     failures += test_obtener_contexto();
     failures += test_check_interrupt();
     failures += test_check_interrupt_wrong_pid_discarded();
+    failures += test_execute_stdout_stdin_resuelven_registros_en_payload();
 
     liberar_globals();
     liberar_configuracion();

@@ -5,6 +5,7 @@
 
 #include <commons/string.h>
 #include <conexion.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -164,7 +165,7 @@ void ejecutar_jnz(t_instruccion *instr){
  *                  interpretar) y lo envía a fd_scheduler.
  *                  Setea debe_devolver_control = true.
  * ------------------------------------------------------------------------- */
-static void enviar_syscall(t_tipo_syscall tipo, t_instruccion *instr){
+static void enviar_syscall_parametros(t_tipo_syscall tipo, uint32_t cantidad_parametros, const char **parametros){
     /*
      * SDD §4.3.2: persistir contexto antes de devolver control al Scheduler.
      * El PC guardado debe ser el de la instrucción siguiente a la syscall
@@ -179,18 +180,18 @@ static void enviar_syscall(t_tipo_syscall tipo, t_instruccion *instr){
 
     /* Calcular el tamaño total del payload para reservar el buffer. */
     uint32_t size = sizeof(uint32_t) * 3; /* pid + tipo + cantidad_parametros */
-    for (uint32_t i = 0; i < instr->cantidad_parametros; i++){
-        size += sizeof(uint32_t) + (uint32_t) strlen(instr->parametros[i]);
+    for (uint32_t i = 0; i < cantidad_parametros; i++){
+        size += sizeof(uint32_t) + (uint32_t) strlen(parametros[i]);
     }
 
     t_buffer *buffer = buffer_crear(size);
     buffer_agregar_uint32(buffer, pid_actual);
     buffer_agregar_uint32(buffer, (uint32_t) tipo);
-    buffer_agregar_uint32(buffer, instr->cantidad_parametros);
+    buffer_agregar_uint32(buffer, cantidad_parametros);
 
-    for (uint32_t i = 0; i < instr->cantidad_parametros; i++){
-        uint32_t length = (uint32_t) strlen(instr->parametros[i]);
-        buffer_agregar_string(buffer, length, instr->parametros[i]);
+    for (uint32_t i = 0; i < cantidad_parametros; i++){
+        uint32_t length = (uint32_t) strlen(parametros[i]);
+        buffer_agregar_string(buffer, length, (char *) parametros[i]);
     }
 
     t_paquete *paquete = paquete_crear(OP_SYSCALL, buffer);
@@ -198,9 +199,43 @@ static void enviar_syscall(t_tipo_syscall tipo, t_instruccion *instr){
     paquete_destruir(paquete);
 
     log_debug(logger, "Syscall enviada — tipo: %d, parámetros: %u",
-              tipo, instr->cantidad_parametros);
+              tipo, cantidad_parametros);
 
     debe_devolver_control = true;
+}
+
+static void enviar_syscall(t_tipo_syscall tipo, t_instruccion *instr){
+    enviar_syscall_parametros(tipo, instr->cantidad_parametros, (const char **) instr->parametros);
+}
+
+static bool resolver_registro_a_string(const char *registro, char *destino, size_t destino_size){
+    uint32_t valor = 0;
+    if (!registro_leer(contexto_actual, registro, &valor)){
+        log_error(logger, "Registro desconocido para syscall de IO: \"%s\"", registro);
+        return false;
+    }
+    snprintf(destino, destino_size, "%u", valor);
+    return true;
+}
+
+static void ejecutar_syscall_io_resuelta(t_tipo_syscall tipo, t_instruccion *instr){
+    log_ejecucion(instr);
+    if (instr->cantidad_parametros != 2){
+        log_error(logger, "%s requiere exactamente 2 parámetros (Registro Dirección, Registro Tamaño); recibidos: %u",
+                  tipo == SYSCALL_STDOUT ? "STDOUT" : "STDIN",
+                  instr->cantidad_parametros);
+        return;
+    }
+
+    char direccion[16];
+    char tamanio[16];
+    if (!resolver_registro_a_string(instr->parametros[0], direccion, sizeof(direccion)) ||
+        !resolver_registro_a_string(instr->parametros[1], tamanio, sizeof(tamanio))){
+        return;
+    }
+
+    const char *parametros_resueltos[] = {direccion, tamanio};
+    enviar_syscall_parametros(tipo, 2u, parametros_resueltos);
 }
 
 /* -------------------------------------------------------------------------
@@ -240,11 +275,11 @@ void ejecutar_sleep(t_instruccion *instr){
 }
 
 void ejecutar_stdout(t_instruccion *instr){
-    ejecutar_syscall_generica(SYSCALL_STDOUT, instr);
+    ejecutar_syscall_io_resuelta(SYSCALL_STDOUT, instr);
 }
 
 void ejecutar_stdin(t_instruccion *instr){
-    ejecutar_syscall_generica(SYSCALL_STDIN, instr);
+    ejecutar_syscall_io_resuelta(SYSCALL_STDIN, instr);
 }
 
 void ejecutar_init_proc(t_instruccion *instr){

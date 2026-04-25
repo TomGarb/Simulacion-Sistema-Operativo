@@ -44,7 +44,7 @@ static void cerrar_scheduler_stream_invalido(int fd, const char *fase){
  */
 bool
 check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
-                  t_cpu_context *contexto)
+                uint32_t dispatch_generation, t_cpu_context *contexto)
 {
     if (fd_kernel_scheduler < 0){
         return false;
@@ -162,9 +162,10 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
     actualizar_contexto(current_pid, contexto);
 
     /* Paso 7 — devolver PID al Scheduler con el motivo recibido (D-16). */
-    t_buffer *resp = buffer_crear(sizeof(uint32_t) * 2);
+    t_buffer *resp = buffer_crear(sizeof(uint32_t) * 3);
     buffer_agregar_uint32(resp, current_pid);
     buffer_agregar_uint32(resp, motivo);
+    buffer_agregar_uint32(resp, dispatch_generation);
 
     t_paquete *respuesta = paquete_crear(OP_PROCESO_DESALOJADO, resp);
     enviar_paquete(respuesta, fd_kernel_scheduler);

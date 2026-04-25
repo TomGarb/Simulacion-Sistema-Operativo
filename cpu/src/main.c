@@ -49,6 +49,8 @@ main(int argc, char *argv[]){
         switch (paquete->codigo_operacion){
             case OP_DISPATCH:{
                 pid_actual = buffer_leer_uint32(paquete->buffer);
+                uint32_t dispatch_generation = paquete->buffer->size >= sizeof(uint32_t) * 2u ?
+                                               buffer_leer_uint32(paquete->buffer) : 0u;
                 log_debug(logger, "OP_DISPATCH recibido — PID: %u", pid_actual);
 
                 /* Gestión de contexto: restaurar desde Kernel Memory (D-19). */
@@ -88,7 +90,7 @@ main(int argc, char *argv[]){
                      * PID, así que omitimos el check para evitar lecturas innecesarias.
                      */
                     if (!debe_devolver_control
-                        && check_interrupt(fd_scheduler, pid_actual, contexto_actual)){
+                         && check_interrupt(fd_scheduler, pid_actual, dispatch_generation, contexto_actual)){
                         debe_devolver_control = true;
                     }
                 }

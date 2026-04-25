@@ -26,6 +26,12 @@ void conectar_scheduler(void){
         exit(EXIT_FAILURE);
     }
 
+    t_buffer *id_buf = buffer_crear(sizeof(uint32_t) + strlen(cpu_id));
+    buffer_agregar_string(id_buf, strlen(cpu_id), cpu_id);
+    t_paquete *id_paq = paquete_crear(OP_IDENTIFICACION, id_buf);
+    enviar_paquete(id_paq, fd_scheduler);
+    paquete_destruir(id_paq);
+
     log_info(logger, "## Conectado a Kernel Scheduler");
 }
 
