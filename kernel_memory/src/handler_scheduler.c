@@ -8,6 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void enviar_resultado_memoria(int socket, t_resultado_memoria resultado) {
+    t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(resp_buf, (uint32_t) resultado);
+    t_paquete* resp_paq = paquete_crear(OP_RESULTADO_OPERACION_MEMORIA, resp_buf);
+    enviar_paquete(resp_paq, socket);
+    paquete_destruir(resp_paq);
+}
+
 void handler_scheduler(int socket) {
     while (1) {
         t_paquete* paquete = recibir_paquete(socket);
@@ -26,8 +34,6 @@ void handler_scheduler(int socket) {
                 char path_absoluto[512];
                 snprintf(path_absoluto, sizeof(path_absoluto), "%s/%s", memoria_config.SCRIPTS_BASEPATH, script_path_rel);
                 
-                log_info(logger, "## PID: %u - Proceso Creado", pid);
-
                 t_list* lineas_script = list_create();
                 FILE* file = fopen(path_absoluto, "r");
                 if (file) {
@@ -39,7 +45,13 @@ void handler_scheduler(int socket) {
                     fclose(file);
                 } else {
                     log_error(logger, "Script inexistente o fuera de SCRIPTS_BASEPATH: %s", path_absoluto);
+                    list_destroy(lineas_script);
+                    enviar_resultado_memoria(socket, MEM_ERROR);
+                    free(script_path_rel);
+                    break;
                 }
+
+                log_info(logger, "## PID: %u - Proceso Creado", pid);
 
                 pthread_mutex_lock(&mutex_dic_archivos_scripts);
                 char str_pid[16];
@@ -58,6 +70,7 @@ void handler_scheduler(int socket) {
                 pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
 
                 free(script_path_rel);
+                enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
             case OP_FINALIZAR_PROCESO: {
@@ -84,22 +97,14 @@ void handler_scheduler(int socket) {
             }
             case OP_LEER_MEMORIA: {
                 // Mock Check 2
-                t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
-                buffer_agregar_uint32(resp_buf, MEM_OK);
-                t_paquete* resp_paq = paquete_crear(OP_RESULTADO_OPERACION_MEMORIA, resp_buf);
-                enviar_paquete(resp_paq, socket);
-                paquete_destruir(resp_paq);
+                enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
             case OP_ESCRIBIR_MEMORIA:
             case OP_CREAR_SEGMENTO:
             case OP_ELIMINAR_SEGMENTO: {
                 // Mock Check 2
-                t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
-                buffer_agregar_uint32(resp_buf, MEM_OK);
-                t_paquete* resp_paq = paquete_crear(OP_RESULTADO_OPERACION_MEMORIA, resp_buf);
-                enviar_paquete(resp_paq, socket);
-                paquete_destruir(resp_paq);
+                enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
             case OP_MEMORIA_DISPONIBLE: {

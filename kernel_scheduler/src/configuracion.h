@@ -5,6 +5,13 @@
 #include <stdint.h>
 #include <commons/config.h>
 
+typedef enum
+{
+    PLANIFICACION_INVALIDA = 0,
+    PLANIFICACION_FIFO,
+    PLANIFICACION_RR
+} t_algoritmo_planificacion;
+
 typedef struct
 {
     char *LOG_LEVEL;
@@ -16,6 +23,7 @@ typedef struct
     char *IP_KERNEL_MEMORY;
     char *PUERTO_KERNEL_MEMORY;
     char *PUERTO_ESCUCHA;
+    t_algoritmo_planificacion ALGORITMO_PLANIFICACION;
 } t_scheduler_config;
 
 extern t_scheduler_config scheduler_config;

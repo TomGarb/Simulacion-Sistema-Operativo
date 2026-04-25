@@ -1,0 +1,101 @@
+#ifndef KERNEL_SCHEDULER_SCHEDULER_H_
+#define KERNEL_SCHEDULER_SCHEDULER_H_
+
+#include "pcb.h"
+#include "peer_registry.h"
+#include "conexion.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <commons/collections/list.h>
+#include <pthread.h>
+#include <semaphore.h>
+
+typedef enum
+{
+    SCHED_MEM_CREAR_PROCESO = 0,
+    SCHED_MEM_FINALIZAR_PROCESO,
+    SCHED_MEM_ALLOC,
+    SCHED_MEM_FREE,
+    SCHED_MEM_READ,
+    SCHED_MEM_WRITE
+} t_scheduler_mem_op;
+
+typedef bool (*t_scheduler_mem_sender)(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx);
+typedef bool (*t_scheduler_dispatch_sender)(int cpu_fd, t_op_code op, uint32_t pid, uint32_t dispatch_generation, void *ctx);
+typedef bool (*t_scheduler_interrupt_sender)(int cpu_fd, t_op_code op, uint32_t pid, uint32_t motivo, void *ctx);
+typedef void (*t_scheduler_log_sink)(const char *mensaje, void *ctx);
+
+typedef struct t_mutex_table t_mutex_table;
+typedef struct t_io_scheduler t_io_scheduler;
+
+#define SCHED_INT_FIN_QUANTUM 0u
+
+typedef struct
+{
+    pthread_mutex_t mutex;
+    sem_t sem_new;
+    sem_t sem_ready;
+    uint32_t siguiente_pid;
+    t_list *pcbs;
+    t_cola_pcb *cola_new;
+    t_cola_pcb *cola_ready;
+    t_cola_pcb *cola_block;
+    t_cola_pcb *cola_exit;
+    t_scheduler_mem_sender enviar_memoria;
+    void *memoria_ctx;
+    t_scheduler_log_sink log_sink;
+    void *log_ctx;
+} t_scheduler_state;
+
+t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *memoria_ctx);
+void scheduler_destruir(t_scheduler_state *scheduler);
+void scheduler_set_log_sink(t_scheduler_state *scheduler, t_scheduler_log_sink sink, void *ctx);
+
+t_pcb *scheduler_crear_proceso_inicial(t_scheduler_state *scheduler, const char *path, int prioridad);
+t_pcb *scheduler_iniciar_proceso(t_scheduler_state *scheduler, const char *path, int prioridad);
+t_pcb *scheduler_admitir_siguiente_new(t_scheduler_state *scheduler);
+bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, const char *motivo);
+bool scheduler_enviar_memoria_mock(t_scheduler_state *scheduler, t_scheduler_mem_op op, uint32_t pid, const char *payload);
+bool scheduler_finalizar_proceso_con_recursos(t_scheduler_state *scheduler,
+                                              t_peer_registry *registry,
+                                              t_mutex_table *mutex_table,
+                                              t_io_scheduler *io_scheduler,
+                                              uint32_t pid,
+                                              const char *motivo,
+                                              char **log_out);
+bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
+bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
+size_t scheduler_dispatch_fifo(t_scheduler_state *scheduler,
+                               t_peer_registry *registry,
+                               t_scheduler_dispatch_sender enviar_dispatch,
+                               void *ctx);
+size_t scheduler_dispatch_rr(t_scheduler_state *scheduler,
+                             t_peer_registry *registry,
+                             t_scheduler_dispatch_sender enviar_dispatch,
+                             void *dispatch_ctx,
+                             uint32_t quantum_ms,
+                             t_scheduler_interrupt_sender enviar_interrupcion,
+                             void *interrupcion_ctx);
+bool scheduler_rr_quantum_expirado(t_scheduler_state *scheduler,
+                                   uint32_t pid,
+                                   uint32_t dispatch_generation,
+                                   int cpu_fd,
+                                   t_scheduler_interrupt_sender enviar_interrupcion,
+                                   void *ctx);
+bool scheduler_registrar_desalojo_quantum(t_scheduler_state *scheduler,
+                                          t_peer_registry *registry,
+                                          uint32_t pid,
+                                          uint32_t dispatch_generation,
+                                          char **log_out);
+
+t_pcb *scheduler_buscar_pcb(t_scheduler_state *scheduler, uint32_t pid);
+uint32_t scheduler_siguiente_pid(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_new(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_ready(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_block(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_exit(t_scheduler_state *scheduler);
+
+#endif

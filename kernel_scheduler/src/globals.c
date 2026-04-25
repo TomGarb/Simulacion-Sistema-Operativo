@@ -1,6 +1,9 @@
 #include "globals.h"
 
 #include "configuracion.h"
+#include "io_scheduler.h"
+#include "mutex_table.h"
+#include "scheduler.h"
 #include <config_utils.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +17,9 @@ bool hilo_aceptacion_iniciado = false;
 bool servidor_scheduler_activo = false;
 pthread_mutex_t mutex_shutdown_scheduler;
 t_peer_registry *peer_registry = NULL;
+t_scheduler_state *scheduler_core = NULL;
+t_mutex_table *mutex_table_global = NULL;
+t_io_scheduler *io_scheduler_global = NULL;
 
 t_log* logger = NULL;
 int    fd_kernel_scheduler = -1;
@@ -73,6 +79,24 @@ void liberar_globals(void)
     {
         peer_registry_destroy(peer_registry);
         peer_registry = NULL;
+    }
+
+    if (io_scheduler_global != NULL)
+    {
+        io_scheduler_destruir(io_scheduler_global);
+        io_scheduler_global = NULL;
+    }
+
+    if (mutex_table_global != NULL)
+    {
+        mutex_table_destruir(mutex_table_global);
+        mutex_table_global = NULL;
+    }
+
+    if (scheduler_core != NULL)
+    {
+        scheduler_destruir(scheduler_core);
+        scheduler_core = NULL;
     }
 
     free(ruta_proceso_inicial);

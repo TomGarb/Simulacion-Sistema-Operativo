@@ -25,6 +25,39 @@ static char *duplicar_campo_string(t_config *cfg, const char *campo)
     return valor != NULL ? strdup(valor) : NULL;
 }
 
+static bool parsear_algoritmo_planificacion(const char *valor, t_algoritmo_planificacion *algoritmo)
+{
+    if (valor == NULL || algoritmo == NULL)
+    {
+        return false;
+    }
+
+    if (strcmp(valor, "FIFO") == 0)
+    {
+        *algoritmo = PLANIFICACION_FIFO;
+        return true;
+    }
+
+    if (strcmp(valor, "RR") == 0)
+    {
+        *algoritmo = PLANIFICACION_RR;
+        return true;
+    }
+
+    *algoritmo = PLANIFICACION_INVALIDA;
+    return false;
+}
+
+static bool log_level_es_valido(const char *valor)
+{
+    return valor != NULL
+        && (strcmp(valor, "TRACE") == 0
+            || strcmp(valor, "DEBUG") == 0
+            || strcmp(valor, "INFO") == 0
+            || strcmp(valor, "WARNING") == 0
+            || strcmp(valor, "ERROR") == 0);
+}
+
 static void limpiar_config(t_scheduler_config *config)
 {
     free(config->LOG_LEVEL);
@@ -81,6 +114,28 @@ bool inicializar_configuracion(const char *config_path)
     }
 
     limpiar_config(&scheduler_config);
+
+    char *log_level = config_get_string_value(cfg, "LOG_LEVEL");
+    char *algoritmo = config_get_string_value(cfg, "PLANIFICATION_ALGORITHM");
+
+    if (!log_level_es_valido(log_level))
+    {
+        fprintf(stderr, "Error fatal: LOG_LEVEL invalido '%s' en '%s'\n",
+                log_level != NULL ? log_level : "(null)",
+                config_path);
+        config_destruir(cfg);
+        return false;
+    }
+
+    if (!parsear_algoritmo_planificacion(algoritmo, &scheduler_config.ALGORITMO_PLANIFICACION))
+    {
+        fprintf(stderr, "Error fatal: PLANIFICATION_ALGORITHM invalido para CP2 '%s' en '%s'\n",
+                algoritmo != NULL ? algoritmo : "(null)",
+                config_path);
+        limpiar_config(&scheduler_config);
+        config_destruir(cfg);
+        return false;
+    }
 
     scheduler_config.LOG_LEVEL = duplicar_campo_string(cfg, "LOG_LEVEL");
     scheduler_config.PLANIFICATION_ALGORITHM = duplicar_campo_string(cfg, "PLANIFICATION_ALGORITHM");
