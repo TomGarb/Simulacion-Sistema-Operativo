@@ -39,7 +39,7 @@ void handler_cpu(int socket) {
                     }
                 }
 
-                uint32_t buf_size = 40; // 36 registers/pid + 4 cant_seg
+                uint32_t buf_size = 40; /* 36 bytes de registros + pid + 4 bytes de cantidad de segmentos */
                 if (ctx) {
                     buf_size += list_size(ctx->tabla_segmentos) * 12;
                 }
@@ -74,21 +74,23 @@ void handler_cpu(int socket) {
                 pthread_mutex_unlock(&mutex_dic_contextos);
 
                 contexto_destruir(new_ctx);
-                
-                // Usually an empty response for synchronization is nice but docs may just send an OK if needed. 
-                // We'll leave it as a one-way update unless issues arise.
+
+                /* Por ahora no le contestamos nada a la CPU.
+                 * Si en algun momento la CPU se queda esperando respuesta
+                 * cuando manda esta operacion, hay que agregar un envio
+                 * aca para desbloquearla. */
                 break;
             }
             case OP_OBTENER_INSTRUCCION: {
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 uint32_t pc = buffer_leer_uint32(paquete->buffer);
 
-                usleep(memoria_config.INSTRUCTION_DELAY * 1000); // INSTRUCTION_DELAY is in ms
+                usleep(memoria_config.INSTRUCTION_DELAY * 1000); /* el delay viene en milisegundos, usleep espera microsegundos */
 
                 char str_pid[16];
                 sprintf(str_pid, "%u", pid);
 
-                char* instruccion = "EXIT"; // Default to EXIT if invalid
+                char* instruccion = "EXIT"; /* si el PC esta fuera de rango devolvemos EXIT por defecto */
 
                 pthread_mutex_lock(&mutex_dic_archivos_scripts);
                 t_list* lineas = (t_list*) dictionary_get(dic_archivos_scripts, str_pid);
