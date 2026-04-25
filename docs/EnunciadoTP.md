@@ -1,6 +1,12 @@
 # Plug & Pray
+
+> Versión editable basada en el PDF original. A diferencia de la versión por páginas renderizadas, acá el contenido está escrito como Markdown visible y se incluyen los gráficos/imágenes originales como assets.
+
+# Plug & Pray
 **Because Hot-Plugging is an Act of Faith**
 *Donde el Scheduler propone y el Segfault dispone*
+
+![Imagen de portada original del PDF](Plug_and_Pray_md_assets/portada_plug_pray.png)
 
 **Cátedra de Sistemas Operativos — Trabajo Práctico Cuatrimestral**
 Versión 1.0 — 1C2026
@@ -47,6 +53,8 @@ Mediante la realización de este trabajo se espera que el alumno:
 
 Debido al fin académico del trabajo práctico, los conceptos que se verán reflejados son, en general, versiones simplificadas o alteradas de los componentes reales de hardware y de sistemas operativos vistos en las clases, a fin de resaltar aspectos de diseño o simplificar su implementación.
 
+Invitamos a los alumnos a leer las notas y comentarios al respecto que haya en el enunciado, reflexionar y discutir con sus compañeros, ayudantes y docentes al respecto.
+
 ---
 
 ## Características
@@ -78,7 +86,9 @@ La defensa del trabajo práctico (o coloquio) consta de la relación de lo visto
 
 Al tratarse de una **plataforma distribuida**, los procesos involucrados deberán ser ejecutados en diferentes computadoras. La cantidad de computadoras involucradas y la distribución de los diversos procesos en estas será definida en cada uno de los tests de la evaluación y es posible cambiar la misma en el momento de la evaluación. Es responsabilidad del grupo **automatizar el despliegue** de los diversos procesos con sus correspondientes archivos de configuración para cada uno de los diversos tests a evaluar.
 
-Todo esto estará detallado en el documento de pruebas que se publicará cercano a la fecha de Entrega Final. Finalmente, es mandatoria la lectura y entendimiento de las **Normas del Trabajo Práctico**.
+Todo esto estará detallado en el documento de pruebas que se publicará cercano a la fecha de Entrega Final. Archivos y programas de ejemplo se pueden encontrar en el repositorio de la cátedra.
+
+Finalmente, es mandatoria la lectura y entendimiento de las **Normas del Trabajo Práctico** donde se especifican todos los lineamientos de cómo se desarrollará la materia durante el cuatrimestre.
 
 ---
 
@@ -102,6 +112,8 @@ Para el desarrollo del mismo se decidió la creación de un sistema bajo la meto
 ### Arquitectura del sistema
 
 Este trabajo práctico correrá una serie de módulos los cuales deberán ser capaces de correr en **diferentes computadoras y/o máquinas virtuales**.
+
+![Diagrama original de arquitectura del sistema](Plug_and_Pray_md_assets/arquitectura_sistema.png)
 
 **Notas:**
 - El sentido de las flechas indica dependencias entre módulos. Ejemplo: al momento de iniciar el Kernel Scheduler es necesario contar con el Módulo Kernel Memory ya iniciado.
@@ -133,6 +145,8 @@ A lo largo de la ejecución se podrán desconectar y conectar nuevas CPUs, por l
 ### Planificación de Procesos
 
 Una vez creado el servidor, el Kernel Scheduler deberá cumplir con las tareas de planificación de largo, mediano y corto plazo. La implementación de los mismos es una decisión de diseño del grupo, pero deberá ser capaz de gestionar un **modelo de 7 estados**.
+
+![Diagrama original del modelo de 7 estados](Plug_and_Pray_md_assets/modelo_7_estados.png)
 
 #### Planificación de Largo Plazo
 
@@ -251,6 +265,8 @@ Este módulo será el encargado de gestionar la **asignación de memoria** a lo 
 
 Al iniciar creará un **servidor multihilo** que se encargará de gestionar de manera concurrente las peticiones del Kernel Scheduler y las CPUs, así como también esperará las conexiones de los diferentes Memory Sticks y del SWAP.
 
+A lo largo de la ejecución se podrán conectar nuevas CPUs y Memory Sticks, por lo que se deberá mantener la escucha a nuevas conexiones siempre activa.
+
 ```
 ./bin/kernel_memory [Archivo Config]
 ```
@@ -263,6 +279,7 @@ En esta sección el Módulo Kernel Memory contendrá las **instrucciones** y los
 
 Por cada PID del sistema se deberá almacenar un contexto de ejecución, el cual consiste en una **copia de todos los registros de la CPU y la tabla de segmentos** asociada a dicho Proceso.
 
+Este módulo deberá mantener el contexto de ejecución de cada Proceso del sistema. 
 Este módulo deberá ser capaz de **enviar y/o recibir el contexto de ejecución** hacia/desde el módulo CPU cuando este se lo solicite.
 
 #### Archivos de pseudocódigo
