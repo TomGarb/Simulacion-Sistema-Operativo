@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Envia al Scheduler el resultado de una operacion de memoria. */
 static void enviar_resultado_memoria(int socket, t_resultado_memoria resultado) {
     t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
     buffer_agregar_uint32(resp_buf, (uint32_t) resultado);
@@ -16,6 +17,7 @@ static void enviar_resultado_memoria(int socket, t_resultado_memoria resultado) 
     paquete_destruir(resp_paq);
 }
 
+/* Atiende pedidos del Kernel Scheduler. */
 void handler_scheduler(int socket) {
     while (1) {
         t_paquete* paquete = recibir_paquete(socket);
@@ -39,7 +41,7 @@ void handler_scheduler(int socket) {
                 if (file) {
                     char buffer[256];
                     while (fgets(buffer, sizeof(buffer), file)) {
-                        buffer[strcspn(buffer, "\r\n")] = 0; // Strip newline
+                        buffer[strcspn(buffer, "\r\n")] = 0; // Quitar salto de linea
                         list_add(lineas_script, strdup(buffer));
                     }
                     fclose(file);
@@ -96,19 +98,19 @@ void handler_scheduler(int socket) {
                 break;
             }
             case OP_LEER_MEMORIA: {
-                // Mock Check 2
+                // Simulacion CP2
                 enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
             case OP_ESCRIBIR_MEMORIA:
             case OP_CREAR_SEGMENTO:
             case OP_ELIMINAR_SEGMENTO: {
-                // Mock Check 2
+                // Simulacion CP2
                 enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
             case OP_MEMORIA_DISPONIBLE: {
-                // Mock Check 2: Devolver valor fijo de espacio libre
+                // Simulacion CP2: devolver valor fijo de espacio libre
                 t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
                 buffer_agregar_uint32(resp_buf, 512000); 
                 t_paquete* resp_paq = paquete_crear(OP_MEMORIA_DISPONIBLE, resp_buf);

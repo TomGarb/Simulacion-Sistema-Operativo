@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Atiende pedidos de una CPU conectada. */
 void handler_cpu(int socket) {
     while (1) {
         t_paquete* paquete = recibir_paquete(socket);

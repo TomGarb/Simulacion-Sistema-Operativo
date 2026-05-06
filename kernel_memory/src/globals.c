@@ -22,6 +22,7 @@ pthread_mutex_t mutex_dic_tablas_segmentos;
 pthread_mutex_t mutex_list_huecos_libres;
 pthread_mutex_t mutex_list_sticks;
 
+/* Inicializa estructuras compartidas del modulo. */
 void inicializar_globals(void) {
     logger = logger_crear("KERNEL_MEMORY", memoria_config.LOG_LEVEL);
     
@@ -49,6 +50,7 @@ static void free_lista_str(void* elem) {
     list_destroy_and_destroy_elements(ls, free);
 }
 
+/* Libera estructuras compartidas antes de cerrar. */
 void liberar_globals(void) {
     dictionary_destroy_and_destroy_elements(dic_archivos_scripts, free_lista_str);
     dictionary_destroy_and_destroy_elements(dic_contextos, (void*)contexto_destruir);

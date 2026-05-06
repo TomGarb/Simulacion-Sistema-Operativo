@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Identifica el modulo conectado y deriva su atencion. */
 static void* atender_cliente_nuevo(void* arg) {
     int socket_cliente = *(int*)arg;
     free(arg);
@@ -89,6 +90,7 @@ static void* atender_cliente_nuevo(void* arg) {
     return NULL;
 }
 
+/* Levanta el servidor y acepta conexiones entrantes. */
 void iniciar_servidor_memoria(void) {
     int fd_escucha = crear_servidor(memoria_config.PUERTO_ESCUCHA);
     if (fd_escucha == -1) {

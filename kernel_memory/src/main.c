@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Punto de entrada del modulo Kernel Memory. */
 int main(int argc, char** argv) {
     if (argc < 2) {
         printf("Falta el parametro del archivo de configuracion\n");

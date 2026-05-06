@@ -7,6 +7,7 @@
 
 t_memoria_config memoria_config;
 
+/* Carga la configuracion desde archivo. */
 void inicializar_configuracion(const char* config_path) {
     t_config* cfg = config_abrir(config_path);
     if (!cfg) {
@@ -25,6 +26,7 @@ void inicializar_configuracion(const char* config_path) {
     config_destruir(cfg);
 }
 
+/* Libera los valores copiados de configuracion. */
 void liberar_configuracion(void) {
     free(memoria_config.LOG_LEVEL);
     free(memoria_config.PUERTO_ESCUCHA);
