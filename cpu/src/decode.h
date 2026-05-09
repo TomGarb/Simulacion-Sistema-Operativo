@@ -15,13 +15,13 @@
 
 #include <stdint.h>
 
-/* -------------------------------------------------------------------------
+/* 
  * t_opcode — enum de opcodes del pseudocódigo del TP (no confundir con
  *            t_op_code de utils/conexion.h, que identifica opcodes de red).
  *
  * OPCODE_COUNT marca el tamaño de la dispatch table (sentinel).
  * OPCODE_INVALIDO se usa cuando el parser no reconoce el nombre.
- * ------------------------------------------------------------------------- */
+ */
 typedef enum {
     OPCODE_NOOP = 0,
     OPCODE_SET,
@@ -46,7 +46,7 @@ typedef enum {
     OPCODE_INVALIDO = -1
 } t_opcode;
 
-/* -------------------------------------------------------------------------
+/* 
  * t_instruccion — instrucción decodificada lista para ejecutar.
  *
  * opcode              — valor del enum t_opcode (o OPCODE_INVALIDO).
@@ -57,14 +57,14 @@ typedef enum {
  *                       `string_array_destroy` en instruccion_destruir.
  * cantidad_parametros — número de parámetros efectivos (tamaño lógico
  *                       de `parametros`, sin contar el NULL final).
- * ------------------------------------------------------------------------- */
+ */
 typedef struct {
     t_opcode  opcode;
     char    **parametros;
     uint32_t  cantidad_parametros;
 } t_instruccion;
 
-/* -------------------------------------------------------------------------
+/* 
  * ejecutor_t — firma de las funciones que implementan cada instrucción
  *              dentro de la etapa Execute.
  *
@@ -72,10 +72,10 @@ typedef struct {
  * Retorna: void (el control de flujo post-ejecución se maneja vía globals
  *          y side-effects; en hitos futuros puede convertirse en un status
  *          tipado si se necesita distinguir syscall / exit / seg_fault).
- * ------------------------------------------------------------------------- */
+ */
 typedef void (*ejecutor_t)(t_instruccion *instr);
 
-/* -------------------------------------------------------------------------
+/* 
  * decode_instruccion — parsea `texto` y arma un t_instruccion en heap.
  *
  * Recibe: texto — string con la instrucción completa (ej: "SET AX 6").
@@ -89,16 +89,16 @@ typedef void (*ejecutor_t)(t_instruccion *instr);
  *
  * Efecto: reserva memoria para el struct y los strings; liberar con
  *         instruccion_destruir.
- * ------------------------------------------------------------------------- */
+ */
 t_instruccion *decode_instruccion(const char *texto);
 
-/* -------------------------------------------------------------------------
+/* 
  * instruccion_destruir — libera una t_instruccion creada por decode.
  *                        Acepta NULL (no-op).
- * ------------------------------------------------------------------------- */
+ */
 void instruccion_destruir(t_instruccion *instr);
 
-/* -------------------------------------------------------------------------
+/* 
  * obtener_ejecutor — resuelve la función ejecutora asociada a un opcode
  *                    mediante la dispatch table (lookup O(1)).
  *
@@ -106,14 +106,14 @@ void instruccion_destruir(t_instruccion *instr);
  * Retorna: puntero a la función ejecutora correspondiente. Si `op` es
  *          inválido o no tiene implementación registrada, devuelve un
  *          stub interno que logea warning y no-op (nunca retorna NULL).
- * ------------------------------------------------------------------------- */
+ */
 ejecutor_t obtener_ejecutor(t_opcode op);
 
-/* -------------------------------------------------------------------------
+/* 
  * opcode_to_string — retorna el nombre canónico del opcode (ej: "SET").
  *                    Útil para logging. Retorna "INVALIDO" si el opcode
  *                    no pertenece al rango válido.
- * ------------------------------------------------------------------------- */
+ */
 const char *opcode_to_string(t_opcode op);
 
 #endif /* DECODE_H_ */

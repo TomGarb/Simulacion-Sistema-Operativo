@@ -14,7 +14,7 @@
 
 #include <stdint.h>
 
-/* -------------------------------------------------------------------------
+/* 
  * fetch_instruccion — solicita al Kernel Memory la instrucción en texto
  *                     correspondiente al (pid, pc) indicados.
  *
@@ -34,7 +34,7 @@
  *       "## PID: <pid> - FETCH - Program Counter: <pc>"
  *   - Envía un OP_OBTENER_INSTRUCCION a fd_memory con {pid, pc}.
  *   - Bloquea esperando la respuesta de Kernel Memory.
- * ------------------------------------------------------------------------- */
+ */
 char *fetch_instruccion(uint32_t pid, uint32_t pc);
 
 #endif /* FETCH_H_ */

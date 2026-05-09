@@ -20,20 +20,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* -------------------------------------------------------------------------
+/* 
  * t_motivo_interrupcion — motivo por el cual el Scheduler desaloja un proceso.
  *
  * Los valores están fijados por el protocolo (D-16) y deben espejarse en
  * el Kernel Scheduler. Documentados en
  * docs/planificacion-tp/contratos-integracion.md §Motivos tipados.
- * ------------------------------------------------------------------------- */
+ */
 typedef enum {
     MOTIVO_FIN_QUANTUM        = 0,
     MOTIVO_DESALOJO_PRIORIDAD = 1,
     MOTIVO_COMPACTACION       = 2
 } t_motivo_interrupcion;
 
-/* -------------------------------------------------------------------------
+/* 
  * check_interrupt — verifica si el Kernel Scheduler envió una interrupción
  *                    para el PID en ejecución, sin bloquear el ciclo.
  *
@@ -68,7 +68,7 @@ typedef enum {
  * Efecto: puede asignar fd_scheduler = -1 y cerrar el socket ante desincronización
  *         o FIN (CI-NOTA-2). El llamador debe setear debe_devolver_control = true
  *         cuando la función retorna true.
- * ------------------------------------------------------------------------- */
+ */
 bool check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
                      uint32_t dispatch_generation, t_cpu_context *contexto);
 

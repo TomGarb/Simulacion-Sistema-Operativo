@@ -9,12 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* -------------------------------------------------------------------------
+/* 
  * join_parametros — devuelve un string en heap con los parámetros de la
  *                   instrucción separados por espacios (formato PARAMETROS
  *                   del log obligatorio). Si no hay parámetros, devuelve "".
  *                   El caller debe liberar con free().
- * ------------------------------------------------------------------------- */
+ */
 static char * join_parametros(t_instruccion *instr){
     if (instr->cantidad_parametros == 0){
         return string_new();
@@ -29,21 +29,23 @@ static char * join_parametros(t_instruccion *instr){
     return resultado;
 }
 
-/* -------------------------------------------------------------------------
- * log_ejecucion — emite el log INFO obligatorio del SDD §6:
- *                   "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
- * ------------------------------------------------------------------------- */
-static void log_ejecucion(t_instruccion *instr){
+/* 
+ * cpu_log_instruccion_ejecutada — emite el log INFO del SDD §6.
+ * Recibe: instr — instrucción decodificada; usa `pid_actual` (D-15).
+ * Retorna: void.
+ * Efecto: un único `log_info` con formato exacto requerido.
+ */
+void cpu_log_instruccion_ejecutada(t_instruccion *instr){
     char *params = join_parametros(instr);
     log_info(logger, "## PID: %u - Ejecutando: %s - %s",
              pid_actual, opcode_to_string(instr->opcode), params);
     free(params);
 }
 
-/* -------------------------------------------------------------------------
+/* 
  * parsear_uint32 — convierte un string a uint32_t. En caso de entrada
  *                  inválida logea log_error y retorna 0.
- * ------------------------------------------------------------------------- */
+ */
 static uint32_t parsear_uint32(const char *s){
     char *fin = NULL;
     unsigned long valor = strtoul(s, &fin, 10);
@@ -54,18 +56,18 @@ static uint32_t parsear_uint32(const char *s){
     return (uint32_t) valor;
 }
 
-/* =========================================================================
+/* 
  *                       INSTRUCCIONES LOCALES (SDD §4.3.1)
- * ========================================================================= */
+ */
 
 /* NOOP — No hace nada. Solo consume el tiempo del ciclo. */
 void ejecutar_noop(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
 }
 
 /* SET Reg Valor — Asigna el valor numérico al registro indicado. */
 void ejecutar_set(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     if (instr->cantidad_parametros < 2){
         log_error(logger, "SET requiere 2 parámetros (recibidos: %u)",
                   instr->cantidad_parametros);
@@ -81,7 +83,7 @@ void ejecutar_set(t_instruccion *instr){
 
 /* SUM Dest Orig — Dest = Dest + Orig. Ambos son registros. */
 void ejecutar_sum(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     if (instr->cantidad_parametros < 2){
         log_error(logger, "SUM requiere 2 parámetros (recibidos: %u)",
                   instr->cantidad_parametros);
@@ -104,7 +106,7 @@ void ejecutar_sum(t_instruccion *instr){
 
 /* SUB Dest Orig — Dest = Dest - Orig. Ambos son registros. */
 void ejecutar_sub(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     if (instr->cantidad_parametros < 2){
         log_error(logger, "SUB requiere 2 parámetros (recibidos: %u)",
                   instr->cantidad_parametros);
@@ -128,7 +130,7 @@ void ejecutar_sub(t_instruccion *instr){
 /* JNZ Reg Instruccion — Si Reg != 0, PC = Instruccion (omite incremento
  *                       automático setando pc_modificado = true). */
 void ejecutar_jnz(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     if (instr->cantidad_parametros < 2){
         log_error(logger, "JNZ requiere 2 parámetros (recibidos: %u)",
                   instr->cantidad_parametros);
@@ -149,7 +151,7 @@ void ejecutar_jnz(t_instruccion *instr){
     }
 }
 
-/* =========================================================================
+/* 
  *                            SYSCALLS (SDD §4.3.2)
  *
  * Formato uniforme OP_SYSCALL (DECISIÓN D-14):
@@ -157,14 +159,14 @@ void ejecutar_jnz(t_instruccion *instr){
  *   uint32_t tipo_syscall
  *   uint32_t cantidad_parametros
  *   para cada parámetro: {uint32_t length, length bytes}
- * ========================================================================= */
+ */
 
-/* -------------------------------------------------------------------------
+/* 
  * enviar_syscall — construye el paquete OP_SYSCALL con los parámetros de la
  *                  instrucción tal como fueron parseados (strings sin
  *                  interpretar) y lo envía a fd_scheduler.
  *                  Setea debe_devolver_control = true.
- * ------------------------------------------------------------------------- */
+ */
 static void enviar_syscall_parametros(t_tipo_syscall tipo, uint32_t cantidad_parametros, const char **parametros){
     /*
      * SDD §4.3.2: persistir contexto antes de devolver control al Scheduler.
@@ -219,7 +221,7 @@ static bool resolver_registro_a_string(const char *registro, char *destino, size
 }
 
 static void ejecutar_syscall_io_resuelta(t_tipo_syscall tipo, t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     if (instr->cantidad_parametros != 2){
         log_error(logger, "%s requiere exactamente 2 parámetros (Registro Dirección, Registro Tamaño); recibidos: %u",
                   tipo == SYSCALL_STDOUT ? "STDOUT" : "STDIN",
@@ -238,15 +240,15 @@ static void ejecutar_syscall_io_resuelta(t_tipo_syscall tipo, t_instruccion *ins
     enviar_syscall_parametros(tipo, 2u, parametros_resueltos);
 }
 
-/* -------------------------------------------------------------------------
+/* 
  * ejecutar_syscall_generica — todos los ejecutores de syscalls comparten
  *                             la misma lógica: loguear la ejecución y
  *                             delegar en enviar_syscall. Se deja un wrapper
  *                             por tipo para mantener una entrada por
  *                             opcode en la dispatch table.
- * ------------------------------------------------------------------------- */
+ */
 static void ejecutar_syscall_generica(t_tipo_syscall tipo, t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     enviar_syscall(tipo, instr);
 }
 
@@ -284,7 +286,7 @@ void ejecutar_stdin(t_instruccion *instr){
 
 void ejecutar_init_proc(t_instruccion *instr){
     if (instr->cantidad_parametros != 2){
-        log_ejecucion(instr);
+        cpu_log_instruccion_ejecutada(instr);
         log_error(logger,
                   "INIT_PROC requiere exactamente 2 parámetros (Archivo, Prioridad); recibidos: %u",
                   instr->cantidad_parametros);
@@ -294,7 +296,7 @@ void ejecutar_init_proc(t_instruccion *instr){
 }
 
 void ejecutar_exit(t_instruccion *instr){
-    log_ejecucion(instr);
+    cpu_log_instruccion_ejecutada(instr);
     /*
      * EXIT: persistir contexto con PC en la instrucción EXIT (sin pre-incremento
      * de enviar_syscall). SDD §4.3.2: guardar en Memory; motivo SUCCESS al Scheduler.

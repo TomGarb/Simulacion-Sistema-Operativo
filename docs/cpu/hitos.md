@@ -27,8 +27,8 @@
       - [x] CI-NOTA-3: `actualizar_contexto(current_pid, contexto)` antes de `OP_PROCESO_DESALOJADO` en `check_interrupt` (`interrupt.c`; firma extendida con `t_cpu_context *`).
 - [x] Gestión de contexto: guardar/restaurar registros con Kernel Memory
       — `OP_ACTUALIZAR_CONTEXTO` en syscalls, `EXIT`, `check_interrupt` (CI-NOTA-3). `obtener_contexto(pid)` al `OP_DISPATCH` (`memoria_contexto.c` + `main.c`, D-19). Prueba: `cpu/tests/test_pipeline.c` (`test_obtener_contexto`).
-- [ ] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida
-      — Fetch ✓ (D-12); Instrucción ejecutada ✓ (en execute.c); Interrupción recibida ✓ (en interrupt.c)
+- [x] Logs obligatorios: Fetch, instrucción ejecutada, interrupción recibida (SDD §6, `LOG_LEVEL_INFO`)
+      — Fetch: `fetch.c`; Ejecutando: `cpu_log_instruccion_ejecutada` (`execute.c`) + stubs `decode.c`; Interrupción: `interrupt.c`
 
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
 - [ ] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
@@ -73,3 +73,4 @@
 | 2026-04-24 | CI-NOTA-3 (`interrupt.c` + `interrupt.h` + `main.c`) | `actualizar_contexto` tras log de interrupción y antes de `OP_PROCESO_DESALOJADO`; `check_interrupt(..., t_cpu_context *)`. |
 | 2026-04-24 | Pruebas automáticas `cpu/tests/test_pipeline.c` | `make test-run` en `cpu/`: decode, execute (SET), fetch (stub fork + `socketpair`), `check_interrupt` + descarte por PID (`select`). |
 | 2026-04-24 | `obtener_contexto` al dispatch (D-19) | `memoria_contexto.c/h`, `main.c`; test `test_obtener_contexto`; contrato §CPU↔Kernel Memory. |
+| 2026-05-09 | Logs obligatorios Check 2 (Fetch, Ejecutando, Interrupción) | SDD §6: formatos exactos en `fetch.c`, `cpu_log_instruccion_ejecutada` + stubs `decode.c`, `interrupt.c`. |

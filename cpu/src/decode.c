@@ -10,11 +10,11 @@
  *                por t_opcode. Los slots apuntan a stubs hasta los hitos
  *                "Execute: instrucciones locales" y "Execute: syscalls". */
 
-/* -------------------------------------------------------------------------
- * Tabla de mapeo nombre → opcode. El orden no es relevante: la búsqueda
- * es O(n) pero n=18. Agregar entradas nuevas acá si el enunciado suma
- * instrucciones en entregas posteriores.
- * ------------------------------------------------------------------------- */
+/* 
+ - Tabla de mapeo nombre → opcode. El orden no es relevante: la búsqueda
+ - es O(n) pero n=18. Agregar entradas nuevas acá si el enunciado suma
+ - instrucciones en entregas posteriores.
+ */
 typedef struct {
     const char *nombre;
     t_opcode    opcode;
@@ -44,10 +44,10 @@ static const t_nombre_opcode tabla_opcodes[] = {
 static const uint32_t cantidad_opcodes =
     sizeof(tabla_opcodes) / sizeof(tabla_opcodes[0]);
 
-/* -------------------------------------------------------------------------
- * nombre_a_opcode — busca en tabla_opcodes. Devuelve OPCODE_INVALIDO si
- *                   el nombre no coincide con ninguna entrada.
- * ------------------------------------------------------------------------- */
+/* 
+ - nombre_a_opcode — busca en tabla_opcodes. Devuelve OPCODE_INVALIDO si
+ -                   el nombre no coincide con ninguna entrada.
+ */
 static t_opcode nombre_a_opcode(const char *nombre){
     for (uint32_t i = 0; i < cantidad_opcodes; i++){
         if (strcmp(tabla_opcodes[i].nombre, nombre) == 0){
@@ -69,16 +69,16 @@ const char * opcode_to_string(t_opcode op){
     return "INVALIDO";
 }
 
-/* -------------------------------------------------------------------------
+/* 
  * Stubs para la dispatch table. Cada uno se reemplazará en los hitos
- * "Execute: instrucciones locales" (NOOP, SET, SUM, SUB, JNZ, MOV_IN,
- * MOV_OUT, COPY_MEM) y "Execute: syscalls" (el resto).
- *
- * Los stubs logean a nivel DEBUG únicamente. El log INFO obligatorio
- * "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>" se emitirá
- * dentro de la implementación real de cada ejecutor (SDD §6).
- * ------------------------------------------------------------------------- */
+ - "Execute: instrucciones locales" (NOOP, SET, SUM, SUB, JNZ, MOV_IN,
+ - MOV_OUT, COPY_MEM) y "Execute: syscalls" (el resto).
+ -
+ - Los stubs de instrucciones no implementadas en este checkpoint emiten el
+ - mismo log INFO obligatorio y luego WARNING/ERROR (SDD §6).
+ */
 static void stub_pendiente(t_instruccion *instr){
+    cpu_log_instruccion_ejecutada(instr);
     log_warning(logger,
                 "Ejecutor pendiente de implementación: %s (parámetros: %u)",
                 opcode_to_string(instr->opcode),
@@ -86,18 +86,19 @@ static void stub_pendiente(t_instruccion *instr){
 }
 
 static void stub_opcode_invalido(t_instruccion *instr){
+    cpu_log_instruccion_ejecutada(instr);
     log_error(logger,
               "Opcode inválido — instrucción no reconocida (parámetros: %u)",
               instr->cantidad_parametros);
 }
 
-/* -------------------------------------------------------------------------
- * Dispatch table: indexada por t_opcode. Inicializada con designated
- * initializers para que el orden declarativo sea independiente del valor
- * numérico del enum y se detecte en compilación cualquier entrada faltante
- * por inspección (el compilador rellena con NULL los índices no asignados;
- * obtener_ejecutor maneja ese caso devolviendo stub_pendiente).
- * ------------------------------------------------------------------------- */
+/* 
+ - Dispatch table: indexada por t_opcode. Inicializada con designated
+ - initializers para que el orden declarativo sea independiente del valor
+ - numérico del enum y se detecte en compilación cualquier entrada faltante
+ - por inspección (el compilador rellena con NULL los índices no asignados;
+ - obtener_ejecutor maneja ese caso devolviendo stub_pendiente).
+*/
 static ejecutor_t ejecutores[OPCODE_COUNT] = {
     [OPCODE_NOOP]         = ejecutar_noop,
     [OPCODE_SET]          = ejecutar_set,
@@ -129,10 +130,10 @@ ejecutor_t obtener_ejecutor(t_opcode op){
     return ejecutores[op];
 }
 
-/* -------------------------------------------------------------------------
- * contar_tokens — helper: cantidad de strings en un array NULL-terminado
- *                 (estilo argv) devuelto por string_split.
- * ------------------------------------------------------------------------- */
+/* 
+ - contar_tokens — helper: cantidad de strings en un array NULL-terminado
+ -                 (estilo argv) devuelto por string_split.
+ */
 static uint32_t contar_tokens(char **tokens){
     uint32_t n = 0;
     while (tokens[n] != NULL){
