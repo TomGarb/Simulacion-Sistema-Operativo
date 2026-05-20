@@ -99,11 +99,31 @@ void handler_scheduler(int socket) {
             }
             case OP_LEER_MEMORIA: {
                 // Simulacion CP2
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                uint32_t direccion = buffer_leer_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
+                log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
                 enviar_resultado_memoria(socket, MEM_OK);
                 break;
             }
-            case OP_ESCRIBIR_MEMORIA:
-            case OP_CREAR_SEGMENTO:
+            case OP_ESCRIBIR_MEMORIA: {
+                // Simulacion CP2
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                uint32_t direccion = buffer_leer_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
+                log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
+                enviar_resultado_memoria(socket, MEM_OK);
+                break;
+            }
+            case OP_CREAR_SEGMENTO: {
+                // Simulacion CP2
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                uint32_t id_segmento = buffer_leer_uint32(paquete->buffer);
+                uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
+                log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, id_segmento, tamanio);
+                enviar_resultado_memoria(socket, MEM_OK);
+                break;
+            }
             case OP_ELIMINAR_SEGMENTO: {
                 // Simulacion CP2
                 enviar_resultado_memoria(socket, MEM_OK);

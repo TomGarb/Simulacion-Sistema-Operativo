@@ -93,6 +93,13 @@ SCRIPT_DIR="${TMPDIR_BASE}/scripts"
 mkdir -p "${SCRIPT_DIR}"
 
 cat > "${SCRIPT_DIR}/init.pseudo" <<'EOF'
+SET AX 4
+SET BX 4
+SET SI 32
+SET DI 64
+MEM_ALLOC 0 64
+STDOUT SI AX
+STDIN DI BX
 MUTEX_CREATE LOCK_A
 MUTEX_LOCK LOCK_A
 SLEEP 20
@@ -189,6 +196,12 @@ fi
 start_module "io_sleep" "${REPO_ROOT}/io/bin/io" "${TMPDIR_BASE}/io.config" "SLEEP"
 sleep 0.3
 
+start_module "io_stdout" "${REPO_ROOT}/io/bin/io" "${TMPDIR_BASE}/io.config" "STDOUT"
+sleep 0.3
+
+start_module "io_stdin" bash -c 'exec "$1" "$2" STDIN <<< "wxyz"' _ "${REPO_ROOT}/io/bin/io" "${TMPDIR_BASE}/io.config"
+sleep 0.3
+
 start_module "cpu_0" "${REPO_ROOT}/cpu/bin/cpu" "${TMPDIR_BASE}/cpu.config" "0"
 sleep "${TIMEOUT_SECONDS}"
 
@@ -198,9 +211,17 @@ echo "--- Checking CP2 logs ---"
 assert_log_contains "ks-connected-to-km" "${LOG_KS}" "Conectado a Kernel Memory"
 assert_log_contains "ks-cpu-connected" "${LOG_KS}" "CPU.*Conectada"
 assert_log_contains "ks-io-connected" "${LOG_KS}" "IO SLEEP Conectada"
+assert_log_contains "ks-io-stdout-connected" "${LOG_KS}" "IO STDOUT Conectada"
+assert_log_contains "ks-io-stdin-connected" "${LOG_KS}" "IO STDIN Conectada"
 assert_log_contains "km-pid0-created" "${LOG_KM}" "PID: 0 - Proceso Creado"
 assert_log_contains "km-pid1-created" "${LOG_KM}" "PID: 1 - Proceso Creado"
+assert_log_contains "km-segment-created" "${LOG_KM}" "PID: 0 - Segmento Creado 0 - Tamaño: 64"
+assert_log_contains "km-read-mock" "${LOG_KM}" "PID: 0 - Lectura - Dir. Física: 32 - Tamaño: 4"
+assert_log_contains "km-write-mock" "${LOG_KM}" "PID: 0 - Escritura - Dir. Física: 64 - Tamaño: 4"
 assert_log_contains "cpu-fetch-pid0" "${LOG_CPU}" "FETCH - Program Counter"
+assert_log_contains "cpu-mem-alloc" "${LOG_CPU}" "Ejecutando: MEM_ALLOC"
+assert_log_contains "cpu-stdout" "${LOG_CPU}" "Ejecutando: STDOUT"
+assert_log_contains "cpu-stdin" "${LOG_CPU}" "Ejecutando: STDIN"
 assert_log_contains "cpu-mutex-create" "${LOG_CPU}" "Ejecutando: MUTEX_CREATE"
 assert_log_contains "cpu-sleep" "${LOG_CPU}" "Ejecutando: SLEEP"
 assert_log_contains "cpu-init-proc" "${LOG_CPU}" "Ejecutando: INIT_PROC"
