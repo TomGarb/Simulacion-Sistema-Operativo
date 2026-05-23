@@ -33,13 +33,6 @@ static void assert_config_valida(const char *contenido, t_algoritmo_planificacio
     destruir_config_temporal(ruta);
 }
 
-static void assert_config_invalida_cp2(const char *contenido)
-{
-    char *ruta = crear_config_temporal(contenido);
-    assert(!inicializar_configuracion(ruta));
-    destruir_config_temporal(ruta);
-}
-
 int run_test_config_log(void)
 {
     assert_config_valida(
@@ -66,16 +59,17 @@ int run_test_config_log(void)
         "PUERTO_ESCUCHA=8003\n",
         PLANIFICACION_RR);
 
-    assert_config_invalida_cp2(
+    assert_config_valida(
         "LOG_LEVEL=INFO\n"
         "PLANIFICATION_ALGORITHM=CMN\n"
-        "QUEUES_ALGORITHMS=FIFO\n"
+        "QUEUES_ALGORITHMS=[FIFO,RR]\n"
         "RR_QUANTUM=1500\n"
         "QUEUE_PREEMPTION=FALSE\n"
         "SUSPENSION_TIMEOUT=250\n"
         "IP_KERNEL_MEMORY=127.0.0.1\n"
         "PUERTO_KERNEL_MEMORY=8001\n"
-        "PUERTO_ESCUCHA=8003\n");
+        "PUERTO_ESCUCHA=8003\n",
+        PLANIFICACION_CMN);
 
     char *log_io = scheduler_log_formatear_fin_io(42);
     assert(strcmp(log_io, "## (42) finalizó IO y pasa a READY / SUSP. READY") == 0);
@@ -84,6 +78,14 @@ int run_test_config_log(void)
     char *log_quantum = scheduler_log_formatear_desalojo_quantum(42);
     assert(strcmp(log_quantum, "## (42) - Desalojado por fin de quantum") == 0);
     free(log_quantum);
+
+    char *log_prioridad = scheduler_log_formatear_cambio_prioridad(7, 3, 1);
+    assert(strcmp(log_prioridad, "## 7 Cambio de prioridad: 3 - 1") == 0);
+    free(log_prioridad);
+
+    char *log_desalojo = scheduler_log_formatear_desalojo_prioridad(8, 4, 9, 1);
+    assert(strcmp(log_desalojo, "## (8) Prioridad: 4 - Desalojado por cola más prioritaria por el proceso 9 con prioridad 1") == 0);
+    free(log_desalojo);
 
     return 0;
 }
