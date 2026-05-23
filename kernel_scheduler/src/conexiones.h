@@ -14,6 +14,7 @@ typedef enum
 {
     CONEXIONES_PLANIFICACION_FIFO = 0,
     CONEXIONES_PLANIFICACION_RR = 1,
+    CONEXIONES_PLANIFICACION_CMN = 2,
 } t_conexiones_planificacion;
 
 typedef struct
@@ -28,6 +29,8 @@ typedef struct
     void *dispatch_ctx;
     t_scheduler_interrupt_sender enviar_interrupcion;
     void *interrupcion_ctx;
+    bool excluir_pid_actual_de_compactacion;
+    uint32_t pid_actual_en_memoria;
 } t_conexiones_runtime;
 
 bool conectar_kernel_memory(void);
@@ -38,5 +41,6 @@ void detener_servidor_scheduler(void);
 t_tipo_io_sched conexiones_clasificar_io_desde_paquete(t_paquete *paquete, char **nombre);
 bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, t_paquete *paquete);
 bool conexiones_procesar_paquete_io(t_conexiones_runtime *runtime, int fd_io, t_paquete *paquete);
+bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_paquete *paquete);
 
 #endif

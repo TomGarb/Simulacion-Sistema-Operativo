@@ -82,14 +82,22 @@ static bool recibir_paquete_con_timeout(int fd, int timeout_ms, t_paquete **paqu
 
 static t_conexiones_runtime runtime_desde_globals(void)
 {
-    bool es_rr = scheduler_config.PLANIFICATION_ALGORITHM != NULL &&
-                 strcmp(scheduler_config.PLANIFICATION_ALGORITHM, "RR") == 0;
+    t_conexiones_planificacion algoritmo = CONEXIONES_PLANIFICACION_FIFO;
+    if (scheduler_config.ALGORITMO_PLANIFICACION == PLANIFICACION_RR)
+    {
+        algoritmo = CONEXIONES_PLANIFICACION_RR;
+    }
+    else if (scheduler_config.ALGORITMO_PLANIFICACION == PLANIFICACION_CMN)
+    {
+        algoritmo = CONEXIONES_PLANIFICACION_CMN;
+    }
+
     return (t_conexiones_runtime) {
         .scheduler = scheduler_core,
         .registry = peer_registry,
         .mutex_table = mutex_table_global,
         .io_scheduler = io_scheduler_global,
-        .algoritmo = es_rr ? CONEXIONES_PLANIFICACION_RR : CONEXIONES_PLANIFICACION_FIFO,
+        .algoritmo = algoritmo,
         .quantum_ms = scheduler_config.RR_QUANTUM,
         .enviar_dispatch = enviar_dispatch_socket,
         .dispatch_ctx = NULL,
@@ -140,15 +148,81 @@ static bool enviar_interrupcion_socket(int cpu_fd, t_op_code op, uint32_t pid, u
     return true;
 }
 
+static bool enviar_confirmacion_desalojo_compactacion(t_peer_registry *registry)
+{
+    if (registry == NULL)
+    {
+        return false;
+    }
+
+    int fd_memoria = peer_registry_get_kernel_memory_fd(registry);
+    if (fd_memoria == -1)
+    {
+        return false;
+    }
+
+    t_buffer *buffer = buffer_crear(0u);
+    if (buffer == NULL)
+    {
+        return false;
+    }
+    t_paquete *paquete = paquete_crear(OP_CONFIRMAR_DESALOJO_COMPACTACION, buffer);
+    if (paquete == NULL)
+    {
+        buffer_destruir(buffer);
+        return false;
+    }
+
+    enviar_paquete(paquete, fd_memoria);
+    paquete_destruir(paquete);
+    return true;
+}
+
 static void replanificar_cpu(t_conexiones_runtime *runtime)
 {
     if (runtime == NULL || runtime->scheduler == NULL || runtime->registry == NULL)
     {
         return;
     }
+    if (scheduler_compactacion_en_curso(runtime->scheduler))
+    {
+        return;
+    }
 
     t_scheduler_dispatch_sender enviar_dispatch = runtime->enviar_dispatch != NULL ?
                                                    runtime->enviar_dispatch : enviar_dispatch_socket;
+    t_scheduler_interrupt_sender enviar_interrupcion = runtime->enviar_interrupcion != NULL ?
+                                                       runtime->enviar_interrupcion : enviar_interrupcion_socket;
+    if (runtime->algoritmo == CONEXIONES_PLANIFICACION_CMN)
+    {
+        t_scheduler_desalojo_prioridad desalojo = {0};
+        if (scheduler_cmn_solicitar_desalojo_prioritario(runtime->scheduler,
+                                                        runtime->registry,
+                                                        enviar_interrupcion,
+                                                        runtime->interrupcion_ctx,
+                                                        &desalojo) &&
+            logger != NULL)
+        {
+            char *log_desalojo = scheduler_log_formatear_desalojo_prioridad(desalojo.pid_desalojado,
+                                                                            desalojo.prioridad_desalojado,
+                                                                            desalojo.pid_nuevo,
+                                                                            desalojo.prioridad_nueva);
+            if (log_desalojo != NULL)
+            {
+                log_info(logger, "%s", log_desalojo);
+                free(log_desalojo);
+            }
+        }
+
+        scheduler_dispatch_cmn(runtime->scheduler,
+                               runtime->registry,
+                               enviar_dispatch,
+                               runtime->dispatch_ctx,
+                               enviar_interrupcion,
+                               runtime->interrupcion_ctx);
+        return;
+    }
+
     if (runtime->algoritmo == CONEXIONES_PLANIFICACION_RR)
     {
         scheduler_dispatch_rr(runtime->scheduler,
@@ -156,7 +230,7 @@ static void replanificar_cpu(t_conexiones_runtime *runtime)
                               enviar_dispatch,
                               runtime->dispatch_ctx,
                               runtime->quantum_ms,
-                              runtime->enviar_interrupcion != NULL ? runtime->enviar_interrupcion : enviar_interrupcion_socket,
+                              enviar_interrupcion,
                               runtime->interrupcion_ctx);
     }
     else
@@ -326,7 +400,9 @@ bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, 
             {
                 return false;
             }
-            if (runtime->algoritmo == CONEXIONES_PLANIFICACION_RR && motivo == SCHED_INT_FIN_QUANTUM)
+            if ((runtime->algoritmo == CONEXIONES_PLANIFICACION_RR ||
+                 runtime->algoritmo == CONEXIONES_PLANIFICACION_CMN) &&
+                motivo == SCHED_INT_FIN_QUANTUM)
             {
                 char *log_desalojo = NULL;
                 bool ok = dispatch_generation != UINT32_MAX &&
@@ -340,6 +416,33 @@ bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, 
                     log_info(logger, "%s", log_desalojo);
                 }
                 free(log_desalojo);
+                if (ok)
+                {
+                    replanificar_cpu(runtime);
+                }
+                return ok;
+            }
+            if (motivo == SCHED_INT_COMPACTACION)
+            {
+                bool compactacion_lista = false;
+                bool ok = scheduler_registrar_desalojo_compactacion(runtime->scheduler,
+                                                                    runtime->registry,
+                                                                    pid,
+                                                                    dispatch_generation,
+                                                                    &compactacion_lista);
+                if (ok && compactacion_lista)
+                {
+                    enviar_confirmacion_desalojo_compactacion(runtime->registry);
+                }
+                return ok;
+            }
+            if (runtime->algoritmo == CONEXIONES_PLANIFICACION_CMN && motivo == SCHED_INT_DESALOJO_PRIORIDAD)
+            {
+                bool ok = dispatch_generation != UINT32_MAX &&
+                          scheduler_registrar_desalojo_prioridad(runtime->scheduler,
+                                                                 runtime->registry,
+                                                                 pid,
+                                                                 dispatch_generation);
                 if (ok)
                 {
                     replanificar_cpu(runtime);
@@ -426,6 +529,58 @@ bool conexiones_procesar_paquete_io(t_conexiones_runtime *runtime, int fd_io, t_
         replanificar_cpu(runtime);
     }
     return ok;
+}
+
+bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_paquete *paquete)
+{
+    if (runtime == NULL || runtime->scheduler == NULL || paquete == NULL)
+    {
+        return false;
+    }
+
+    switch (paquete->codigo_operacion)
+    {
+        case OP_PEDIDO_COMPACTACION:
+        {
+            if (logger != NULL)
+            {
+                log_info(logger, "## Inicio de compactación");
+            }
+            t_scheduler_interrupt_sender enviar_interrupcion = runtime->enviar_interrupcion != NULL ?
+                                                               runtime->enviar_interrupcion : enviar_interrupcion_socket;
+            size_t desalojos = scheduler_compactacion_solicitar_desalojos(runtime->scheduler,
+                                                                          runtime->registry,
+                                                                          enviar_interrupcion,
+                                                                          runtime->interrupcion_ctx,
+                                                                          runtime->excluir_pid_actual_de_compactacion,
+                                                                          runtime->pid_actual_en_memoria);
+            if (desalojos == 0u)
+            {
+                enviar_confirmacion_desalojo_compactacion(runtime->registry);
+            }
+            return true;
+        }
+
+        case OP_FIN_COMPACTACION:
+            scheduler_compactacion_finalizar(runtime->scheduler);
+            if (logger != NULL)
+            {
+                log_info(logger, "## Fin de compactación");
+            }
+            replanificar_cpu(runtime);
+            return true;
+
+        case OP_CORRUPCION_MEMORIA:
+            scheduler_finalizar_todos_por_bsod(runtime->scheduler, runtime->registry);
+            detener_servidor_scheduler();
+            return true;
+
+        case OP_MEMORIA_DISPONIBLE:
+            return true;
+
+        default:
+            return false;
+    }
 }
 
 static bool peer_esperar_desconexion(int fd)

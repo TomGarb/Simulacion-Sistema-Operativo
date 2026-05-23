@@ -2,6 +2,7 @@
 #define KERNEL_SCHEDULER_CONFIGURACION_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <commons/config.h>
 
@@ -9,14 +10,23 @@ typedef enum
 {
     PLANIFICACION_INVALIDA = 0,
     PLANIFICACION_FIFO,
-    PLANIFICACION_RR
+    PLANIFICACION_RR,
+    PLANIFICACION_CMN
 } t_algoritmo_planificacion;
+
+typedef enum
+{
+    COLA_PLANIFICACION_FIFO = 0,
+    COLA_PLANIFICACION_RR
+} t_algoritmo_cola_planificacion;
 
 typedef struct
 {
     char *LOG_LEVEL;
     char *PLANIFICATION_ALGORITHM;
     char *QUEUES_ALGORITHMS;
+    t_algoritmo_cola_planificacion *QUEUES_ALGORITHMS_PARSEADOS;
+    size_t CANTIDAD_COLAS;
     uint32_t RR_QUANTUM;
     bool QUEUE_PREEMPTION;
     uint32_t SUSPENSION_TIMEOUT;
