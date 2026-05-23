@@ -68,6 +68,7 @@ t_pcb *pcb_crear(uint32_t pid, const char *path, int prioridad)
     pcb->estado = ESTADO_NEW;
     pcb->cpu_id = -1;
     pcb->dispatch_generation = 0;
+    pcb->desalojo_prioridad_pendiente = false;
 
     return pcb;
 }
@@ -208,6 +209,17 @@ bool cola_pcb_encolar(t_cola_pcb *cola, t_pcb *pcb)
     return true;
 }
 
+bool cola_pcb_encolar_frente(t_cola_pcb *cola, t_pcb *pcb)
+{
+    if (cola == NULL || pcb == NULL || cola_pcb_contiene(cola, pcb->pid))
+    {
+        return false;
+    }
+
+    list_add_in_index(cola->elementos, 0, pcb);
+    return true;
+}
+
 t_pcb *cola_pcb_desencolar(t_cola_pcb *cola)
 {
     if (cola == NULL || cola->elementos == NULL || list_is_empty(cola->elementos))
@@ -216,6 +228,25 @@ t_pcb *cola_pcb_desencolar(t_cola_pcb *cola)
     }
 
     return list_remove(cola->elementos, 0);
+}
+
+t_pcb *cola_pcb_quitar(t_cola_pcb *cola, uint32_t pid)
+{
+    if (cola == NULL || cola->elementos == NULL)
+    {
+        return NULL;
+    }
+
+    for (int i = 0; i < list_size(cola->elementos); i++)
+    {
+        t_pcb *actual = list_get(cola->elementos, i);
+        if (actual != NULL && actual->pid == pid)
+        {
+            return list_remove(cola->elementos, i);
+        }
+    }
+
+    return NULL;
 }
 
 size_t cola_pcb_cantidad(const t_cola_pcb *cola)

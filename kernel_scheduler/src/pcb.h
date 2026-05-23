@@ -27,6 +27,7 @@ typedef struct
     t_estado_proceso estado;
     int cpu_id;
     uint32_t dispatch_generation;
+    bool desalojo_prioridad_pendiente;
     t_list *mutexes_tomados;
 } t_pcb;
 
@@ -51,7 +52,9 @@ char *pcb_formatear_log_fin(const t_pcb *pcb, const char *motivo);
 t_cola_pcb *cola_pcb_crear(const char *nombre);
 void cola_pcb_destruir(t_cola_pcb *cola, bool destruir_pcbs);
 bool cola_pcb_encolar(t_cola_pcb *cola, t_pcb *pcb);
+bool cola_pcb_encolar_frente(t_cola_pcb *cola, t_pcb *pcb);
 t_pcb *cola_pcb_desencolar(t_cola_pcb *cola);
+t_pcb *cola_pcb_quitar(t_cola_pcb *cola, uint32_t pid);
 bool cola_pcb_contiene(const t_cola_pcb *cola, uint32_t pid);
 size_t cola_pcb_cantidad(const t_cola_pcb *cola);
 

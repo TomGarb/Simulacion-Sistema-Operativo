@@ -372,3 +372,141 @@ size_t mutex_table_liberar_tomados_por_pcb(t_mutex_table *tabla,
     pthread_mutex_unlock(&tabla->mutex);
     return cantidad_desbloqueados;
 }
+
+size_t mutex_table_remover_esperas_de_pcb(t_mutex_table *tabla, uint32_t pid)
+{
+    if (tabla == NULL)
+    {
+        return 0u;
+    }
+
+    size_t removidos = 0u;
+    pthread_mutex_lock(&tabla->mutex);
+    for (int i = 0; i < list_size(tabla->mutexes); i++)
+    {
+        t_mutex_entry *entry = list_get(tabla->mutexes, i);
+        if (entry == NULL || entry->esperando == NULL)
+        {
+            continue;
+        }
+
+        for (int j = 0; j < list_size(entry->esperando); j++)
+        {
+            uint32_t *pid_esperando = list_get(entry->esperando, j);
+            if (pid_esperando != NULL && *pid_esperando == pid)
+            {
+                uint32_t *removido = list_remove(entry->esperando, j);
+                free(removido);
+                removidos++;
+                j--;
+            }
+        }
+    }
+    pthread_mutex_unlock(&tabla->mutex);
+    return removidos;
+}
+
+static t_pcb *buscar_pcb_en_lista(t_list *pcbs, uint32_t pid)
+{
+    if (pcbs == NULL)
+    {
+        return NULL;
+    }
+
+    for (int i = 0; i < list_size(pcbs); i++)
+    {
+        t_pcb *pcb = list_get(pcbs, i);
+        if (pcb != NULL && pcb->pid == pid)
+        {
+            return pcb;
+        }
+    }
+
+    return NULL;
+}
+
+size_t mutex_table_recalcular_herencias(t_mutex_table *tabla,
+                                        t_list *pcbs,
+                                        t_cambio_prioridad_mutex *cambios,
+                                        size_t max_cambios)
+{
+    if (tabla == NULL || pcbs == NULL)
+    {
+        return 0u;
+    }
+
+    size_t cantidad_pcbs = (size_t) list_size(pcbs);
+    if (cantidad_pcbs == 0u)
+    {
+        return 0u;
+    }
+
+    int *prioridades_anteriores = calloc(cantidad_pcbs, sizeof(*prioridades_anteriores));
+    if (prioridades_anteriores == NULL)
+    {
+        return 0u;
+    }
+
+    for (size_t i = 0; i < cantidad_pcbs; i++)
+    {
+        t_pcb *pcb = list_get(pcbs, (int) i);
+        prioridades_anteriores[i] = pcb != NULL ? pcb->prioridad_efectiva : 0;
+        if (pcb != NULL)
+        {
+            pcb->prioridad_efectiva = pcb->prioridad_base;
+        }
+    }
+
+    pthread_mutex_lock(&tabla->mutex);
+    bool cambio = true;
+    for (size_t iteracion = 0; cambio && iteracion < cantidad_pcbs; iteracion++)
+    {
+        cambio = false;
+        for (int i = 0; i < list_size(tabla->mutexes); i++)
+        {
+            t_mutex_entry *entry = list_get(tabla->mutexes, i);
+            if (entry == NULL || entry->owner_pid == MUTEX_TABLE_SIN_OWNER)
+            {
+                continue;
+            }
+
+            t_pcb *owner = buscar_pcb_en_lista(pcbs, entry->owner_pid);
+            if (owner == NULL)
+            {
+                continue;
+            }
+
+            for (int j = 0; j < list_size(entry->esperando); j++)
+            {
+                uint32_t *pid_waiter = list_get(entry->esperando, j);
+                t_pcb *waiter = pid_waiter != NULL ? buscar_pcb_en_lista(pcbs, *pid_waiter) : NULL;
+                if (waiter != NULL && waiter->prioridad_efectiva < owner->prioridad_efectiva)
+                {
+                    owner->prioridad_efectiva = waiter->prioridad_efectiva;
+                    cambio = true;
+                }
+            }
+        }
+    }
+    pthread_mutex_unlock(&tabla->mutex);
+
+    size_t cantidad_cambios = 0u;
+    for (size_t i = 0; i < cantidad_pcbs; i++)
+    {
+        t_pcb *pcb = list_get(pcbs, (int) i);
+        if (pcb == NULL || prioridades_anteriores[i] == pcb->prioridad_efectiva)
+        {
+            continue;
+        }
+        if (cambios != NULL && cantidad_cambios < max_cambios)
+        {
+            cambios[cantidad_cambios].pid = pcb->pid;
+            cambios[cantidad_cambios].prioridad_anterior = prioridades_anteriores[i];
+            cambios[cantidad_cambios].prioridad_nueva = pcb->prioridad_efectiva;
+        }
+        cantidad_cambios++;
+    }
+
+    free(prioridades_anteriores);
+    return cantidad_cambios;
+}
