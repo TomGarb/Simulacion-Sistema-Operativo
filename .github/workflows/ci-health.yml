@@ -83,6 +83,47 @@ jobs:
           path: .ci-artifacts/cp2
           if-no-files-found: ignore
 
+  checkpoint-3-advisory:
+    name: Checkpoint 3 advisory integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache CI dependencies
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache
+          key: ci-deps-${{ runner.os }}-${{ hashFiles('scripts/ci/install-deps.sh', 'scripts/ci/vendor/cspec/compat.c') }}
+          restore-keys: |
+            ci-deps-${{ runner.os }}-
+
+      - name: Install Linux dependencies
+        run: |
+          set -euo pipefail
+          bash scripts/ci/install-deps.sh
+
+      - name: Run checkpoint 3 advisory integration
+        env:
+          CI_ARTIFACTS_DIR: .ci-artifacts/cp3
+        run: |
+          set -euo pipefail
+          make ci-cp3
+
+      - name: Upload checkpoint 3 logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-3-advisory-logs
+          path: .ci-artifacts/cp3
+          if-no-files-found: ignore
+
   static-analysis-advisory:
     name: Static analysis advisory
     runs-on: ubuntu-22.04
