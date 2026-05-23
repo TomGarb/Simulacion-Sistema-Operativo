@@ -118,6 +118,7 @@ static t_scheduler_syscall_resultado atender_mutex(t_scheduler_state *scheduler,
         }
         if (!bloqueado)
         {
+            scheduler_recalcular_prioridades_mutex(scheduler, mutex_table);
             char *log = scheduler_log_formatear_mutex_tomado(request->pid, nombre);
             if (scheduler != NULL && scheduler->log_sink != NULL)
             {
@@ -134,6 +135,7 @@ static t_scheduler_syscall_resultado atender_mutex(t_scheduler_state *scheduler,
         {
             peer_registry_liberar_cpu_por_pid(registry, request->pid);
         }
+        scheduler_recalcular_prioridades_mutex(scheduler, mutex_table);
         return SCHED_SYSCALL_BLOQUEA;
     }
 
@@ -168,6 +170,7 @@ static t_scheduler_syscall_resultado atender_mutex(t_scheduler_state *scheduler,
                 return SCHED_SYSCALL_ERROR;
             }
         }
+        scheduler_recalcular_prioridades_mutex(scheduler, mutex_table);
         return SCHED_SYSCALL_CONTINUA;
     }
 

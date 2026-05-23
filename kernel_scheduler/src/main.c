@@ -12,6 +12,11 @@
 #include <string.h>
 
 static pthread_mutex_t mutex_kernel_memory = PTHREAD_MUTEX_INITIALIZER;
+static bool hay_pid_operacion_memoria_actual = false;
+static uint32_t pid_operacion_memoria_actual = 0u;
+
+#define RESULTADO_MEMORIA_OK 0u
+#define RESULTADO_MEMORIA_ERROR 3u
 
 static void log_scheduler_runtime(const char *mensaje, void *ctx)
 {
@@ -27,6 +32,80 @@ static uint32_t parse_uint_default(const char *texto, uint32_t valor_default)
     return texto != NULL && texto[0] != '\0' ? (uint32_t) strtoul(texto, NULL, 10) : valor_default;
 }
 
+static t_conexiones_runtime runtime_kernel_memory_desde_globals(void)
+{
+    t_conexiones_planificacion algoritmo = CONEXIONES_PLANIFICACION_FIFO;
+    if (scheduler_config.ALGORITMO_PLANIFICACION == PLANIFICACION_RR)
+    {
+        algoritmo = CONEXIONES_PLANIFICACION_RR;
+    }
+    else if (scheduler_config.ALGORITMO_PLANIFICACION == PLANIFICACION_CMN)
+    {
+        algoritmo = CONEXIONES_PLANIFICACION_CMN;
+    }
+
+    return (t_conexiones_runtime) {
+        .scheduler = scheduler_core,
+        .registry = peer_registry,
+        .mutex_table = mutex_table_global,
+        .io_scheduler = io_scheduler_global,
+        .algoritmo = algoritmo,
+        .quantum_ms = scheduler_config.RR_QUANTUM,
+        .excluir_pid_actual_de_compactacion = hay_pid_operacion_memoria_actual,
+        .pid_actual_en_memoria = pid_operacion_memoria_actual,
+    };
+}
+
+static bool esperar_resultado_memoria_kernel(void)
+{
+    while (true)
+    {
+        t_paquete *respuesta = recibir_paquete(fd_kernel_memory);
+        if (respuesta == NULL)
+        {
+            return false;
+        }
+
+        if (respuesta->codigo_operacion == OP_RESULTADO_OPERACION_MEMORIA)
+        {
+            if (respuesta->buffer != NULL)
+            {
+                respuesta->buffer->offset = 0;
+            }
+            uint32_t resultado = respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
+                                 buffer_leer_uint32(respuesta->buffer) : RESULTADO_MEMORIA_ERROR;
+            paquete_destruir(respuesta);
+            return resultado == RESULTADO_MEMORIA_OK;
+        }
+
+        bool corrupcion_memoria = respuesta->codigo_operacion == OP_CORRUPCION_MEMORIA;
+        t_conexiones_runtime runtime = runtime_kernel_memory_desde_globals();
+        bool procesado = conexiones_procesar_paquete_kernel_memory(&runtime, respuesta);
+        paquete_destruir(respuesta);
+        if (!procesado || corrupcion_memoria)
+        {
+            return false;
+        }
+    }
+}
+
+static bool ejecutar_operacion_memoria_kernel(t_scheduler_mem_op op,
+                                              uint32_t pid,
+                                              uint32_t direccion_o_segmento,
+                                              uint32_t cantidad,
+                                              const void *datos,
+                                              uint32_t datos_size)
+{
+    return memory_contract_enviar_operacion(fd_kernel_memory,
+                                            op,
+                                            pid,
+                                            direccion_o_segmento,
+                                            cantidad,
+                                            datos,
+                                            datos_size) &&
+           esperar_resultado_memoria_kernel();
+}
+
 static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     (void) ctx;
@@ -36,13 +115,10 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
         uint32_t segmento = parse_uint_default(path, 0u);
         uint32_t tamanio = separador != NULL ? parse_uint_default(separador + 1, 0u) : 0u;
         pthread_mutex_lock(&mutex_kernel_memory);
-        bool ok = memory_contract_ejecutar_operacion(fd_kernel_memory,
-                                                     op,
-                                                     pid,
-                                                     segmento,
-                                                     tamanio,
-                                                     NULL,
-                                                     0u);
+        hay_pid_operacion_memoria_actual = true;
+        pid_operacion_memoria_actual = pid;
+        bool ok = ejecutar_operacion_memoria_kernel(op, pid, segmento, tamanio, NULL, 0u);
+        hay_pid_operacion_memoria_actual = false;
         pthread_mutex_unlock(&mutex_kernel_memory);
         return ok;
     }
@@ -69,7 +145,7 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
     pthread_mutex_lock(&mutex_kernel_memory);
     enviar_paquete(paquete, fd_kernel_memory);
     paquete_destruir(paquete);
-    bool ok = op != SCHED_MEM_CREAR_PROCESO || memory_contract_esperar_ok(fd_kernel_memory);
+    bool ok = op != SCHED_MEM_CREAR_PROCESO || esperar_resultado_memoria_kernel();
     pthread_mutex_unlock(&mutex_kernel_memory);
     return ok;
 }
@@ -78,8 +154,16 @@ static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t canti
 {
     (void) ctx;
     pthread_mutex_lock(&mutex_kernel_memory);
-    bool ok = memory_contract_leer(fd_kernel_memory, pid, direccion, cantidad, contenido_out);
+    hay_pid_operacion_memoria_actual = true;
+    pid_operacion_memoria_actual = pid;
+    bool ok = ejecutar_operacion_memoria_kernel(SCHED_MEM_READ, pid, direccion, cantidad, NULL, 0u);
+    hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
+    if (contenido_out != NULL)
+    {
+        *contenido_out = ok ? calloc((size_t) cantidad + 1u, sizeof(char)) : NULL;
+        ok = ok && *contenido_out != NULL;
+    }
     return ok;
 }
 
@@ -87,8 +171,49 @@ static bool escribir_memoria_kernel(uint32_t pid, uint32_t direccion, const void
 {
     (void) ctx;
     pthread_mutex_lock(&mutex_kernel_memory);
-    bool ok = memory_contract_escribir(fd_kernel_memory, pid, direccion, datos, cantidad);
+    hay_pid_operacion_memoria_actual = true;
+    pid_operacion_memoria_actual = pid;
+    bool ok = ejecutar_operacion_memoria_kernel(SCHED_MEM_WRITE, pid, direccion, cantidad, datos, cantidad);
+    hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
+    return ok;
+}
+
+static t_scheduler_algoritmo algoritmo_scheduler_desde_config(void)
+{
+    switch (scheduler_config.ALGORITMO_PLANIFICACION)
+    {
+        case PLANIFICACION_RR: return SCHED_PLANIFICACION_RR;
+        case PLANIFICACION_CMN: return SCHED_PLANIFICACION_CMN;
+        case PLANIFICACION_FIFO:
+        default: return SCHED_PLANIFICACION_FIFO;
+    }
+}
+
+static bool configurar_planificacion_scheduler(t_scheduler_state *scheduler)
+{
+    t_scheduler_algoritmo_cola *algoritmos = NULL;
+    if (scheduler_config.ALGORITMO_PLANIFICACION == PLANIFICACION_CMN)
+    {
+        algoritmos = calloc(scheduler_config.CANTIDAD_COLAS, sizeof(*algoritmos));
+        if (algoritmos == NULL)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < scheduler_config.CANTIDAD_COLAS; i++)
+        {
+            algoritmos[i] = scheduler_config.QUEUES_ALGORITHMS_PARSEADOS[i] == COLA_PLANIFICACION_RR ?
+                            SCHED_COLA_RR : SCHED_COLA_FIFO;
+        }
+    }
+
+    bool ok = scheduler_configurar_planificacion(scheduler,
+                                                 algoritmo_scheduler_desde_config(),
+                                                 algoritmos,
+                                                 scheduler_config.CANTIDAD_COLAS,
+                                                 scheduler_config.RR_QUANTUM,
+                                                 scheduler_config.QUEUE_PREEMPTION);
+    free(algoritmos);
     return ok;
 }
 
@@ -163,7 +288,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    log_info(logger, "Kernel Scheduler CP2 inicializando...");
+    log_info(logger, "Kernel Scheduler inicializando...");
 
     if (!conectar_kernel_memory())
     {
@@ -173,7 +298,16 @@ int main(int argc, char *argv[])
     }
 
     scheduler_core = scheduler_crear(enviar_memoria_kernel, NULL);
-    scheduler_set_log_sink(scheduler_core, log_scheduler_runtime, NULL);
+    if (scheduler_core != NULL)
+    {
+        scheduler_set_log_sink(scheduler_core, log_scheduler_runtime, NULL);
+        if (!configurar_planificacion_scheduler(scheduler_core))
+        {
+            liberar_globals();
+            liberar_configuracion();
+            return EXIT_FAILURE;
+        }
+    }
     mutex_table_global = mutex_table_crear();
     io_scheduler_global = io_scheduler_crear(scheduler_core,
                                              peer_registry,

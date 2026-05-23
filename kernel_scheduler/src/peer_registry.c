@@ -332,6 +332,31 @@ bool peer_registry_cpu_pid_por_fd(t_peer_registry *registry, int fd, uint32_t *p
     return encontrado;
 }
 
+bool peer_registry_cpu_reserva_por_pid(t_peer_registry *registry, uint32_t pid, t_cpu_reserva *reserva_out)
+{
+    if (registry == NULL || reserva_out == NULL)
+    {
+        return false;
+    }
+
+    bool encontrada = false;
+    pthread_mutex_lock(&registry->mutex);
+    for (int i = 0; i < list_size(registry->cpus); i++)
+    {
+        t_cpu_peer *peer = list_get(registry->cpus, i);
+        if (peer != NULL && !peer->disponible && peer->pid_asignado == pid)
+        {
+            reserva_out->fd = peer->fd;
+            reserva_out->cpu_runtime_id = peer->cpu_runtime_id;
+            reserva_out->pid = pid;
+            encontrada = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&registry->mutex);
+    return encontrada;
+}
+
 t_io_peer *peer_registry_add_io(t_peer_registry *registry, int fd, t_tipo_io_sched tipo, const char *nombre)
 {
     pthread_mutex_lock(&registry->mutex);

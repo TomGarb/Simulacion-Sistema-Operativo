@@ -18,6 +18,12 @@ typedef struct
     void *ctx;
 } t_rr_timer_args;
 
+typedef struct
+{
+    uint32_t pid;
+    uint32_t dispatch_generation;
+} t_compactacion_pendiente;
+
 static bool memoria_ok_sinop(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     (void) op;
@@ -25,6 +31,16 @@ static bool memoria_ok_sinop(t_scheduler_mem_op op, uint32_t pid, const char *pa
     (void) path;
     (void) ctx;
     return true;
+}
+
+static bool prioridad_mas_alta(int candidata, int actual)
+{
+    return candidata < actual;
+}
+
+static void destruir_compactacion_pendiente(void *elemento)
+{
+    free(elemento);
 }
 
 static t_pcb *buscar_pcb_sin_lock(t_scheduler_state *scheduler, uint32_t pid)
@@ -81,22 +97,101 @@ static bool transicionar_con_log_sin_lock(t_scheduler_state *scheduler, t_pcb *p
 
 static bool quitar_de_cola_si_esta(t_cola_pcb *cola, uint32_t pid)
 {
-    if (cola == NULL || cola->elementos == NULL)
+    return cola_pcb_quitar(cola, pid) != NULL;
+}
+
+static bool prioridad_valida_cmn_sin_lock(t_scheduler_state *scheduler, int prioridad)
+{
+    if (scheduler == NULL || scheduler->algoritmo != SCHED_PLANIFICACION_CMN)
     {
-        return false;
+        return true;
     }
 
-    for (int i = 0; i < list_size(cola->elementos); i++)
+    return prioridad >= 0 && (size_t) prioridad < scheduler->cantidad_colas_cmn;
+}
+
+static t_scheduler_algoritmo_cola algoritmo_cola_para_pcb_sin_lock(t_scheduler_state *scheduler, const t_pcb *pcb)
+{
+    if (scheduler == NULL || pcb == NULL || scheduler->algoritmo != SCHED_PLANIFICACION_CMN ||
+        !prioridad_valida_cmn_sin_lock(scheduler, pcb->prioridad_efectiva))
     {
-        t_pcb *pcb = list_get(cola->elementos, i);
-        if (pcb != NULL && pcb->pid == pid)
+        return SCHED_COLA_FIFO;
+    }
+
+    return scheduler->algoritmos_cmn[(size_t) pcb->prioridad_efectiva];
+}
+
+static t_pcb *desencolar_siguiente_cmn_sin_lock(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL || scheduler->cola_ready == NULL || scheduler->cola_ready->elementos == NULL)
+    {
+        return NULL;
+    }
+
+    int indice_elegido = -1;
+    int mejor_prioridad = 0;
+    for (int i = 0; i < list_size(scheduler->cola_ready->elementos); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->cola_ready->elementos, i);
+        if (pcb == NULL || !prioridad_valida_cmn_sin_lock(scheduler, pcb->prioridad_efectiva))
         {
-            list_remove(cola->elementos, i);
-            return true;
+            continue;
+        }
+        if (indice_elegido == -1 || prioridad_mas_alta(pcb->prioridad_efectiva, mejor_prioridad))
+        {
+            indice_elegido = i;
+            mejor_prioridad = pcb->prioridad_efectiva;
         }
     }
 
-    return false;
+    return indice_elegido >= 0 ? list_remove(scheduler->cola_ready->elementos, indice_elegido) : NULL;
+}
+
+static t_pcb *mejor_ready_cmn_sin_lock(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL || scheduler->cola_ready == NULL || scheduler->cola_ready->elementos == NULL)
+    {
+        return NULL;
+    }
+
+    t_pcb *mejor = NULL;
+    for (int i = 0; i < list_size(scheduler->cola_ready->elementos); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->cola_ready->elementos, i);
+        if (pcb == NULL || !prioridad_valida_cmn_sin_lock(scheduler, pcb->prioridad_efectiva))
+        {
+            continue;
+        }
+        if (mejor == NULL || prioridad_mas_alta(pcb->prioridad_efectiva, mejor->prioridad_efectiva))
+        {
+            mejor = pcb;
+        }
+    }
+    return mejor;
+}
+
+static t_pcb *peor_exec_desalojable_sin_lock(t_scheduler_state *scheduler, int prioridad_nueva)
+{
+    if (scheduler == NULL || scheduler->pcbs == NULL)
+    {
+        return NULL;
+    }
+
+    t_pcb *peor = NULL;
+    for (int i = 0; i < list_size(scheduler->pcbs); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->pcbs, i);
+        if (pcb == NULL || pcb->estado != ESTADO_EXEC || pcb->desalojo_prioridad_pendiente ||
+            pcb->cpu_id == -1 || !prioridad_mas_alta(prioridad_nueva, pcb->prioridad_efectiva))
+        {
+            continue;
+        }
+        if (peor == NULL || pcb->prioridad_efectiva > peor->prioridad_efectiva)
+        {
+            peor = pcb;
+        }
+    }
+    return peor;
 }
 
 static void *rr_timer_thread(void *arg)
@@ -161,7 +256,9 @@ static t_pcb *crear_proceso(t_scheduler_state *scheduler, const char *path, int 
 
     uint32_t pid = scheduler->siguiente_pid++;
     t_pcb *pcb = pcb_crear(pid, path, prioridad);
-    bool creado = pcb != NULL && scheduler->enviar_memoria(SCHED_MEM_CREAR_PROCESO, pid, path, scheduler->memoria_ctx);
+    bool prioridad_valida = prioridad_valida_cmn_sin_lock(scheduler, prioridad);
+    bool creado = prioridad_valida && pcb != NULL &&
+                  scheduler->enviar_memoria(SCHED_MEM_CREAR_PROCESO, pid, path, scheduler->memoria_ctx);
 
     if (creado)
     {
@@ -172,10 +269,13 @@ static t_pcb *crear_proceso(t_scheduler_state *scheduler, const char *path, int 
         free(log_creacion);
         sem_post(&scheduler->sem_new);
     }
-    else if (pcb != NULL)
+    else
     {
-        pcb_destruir(pcb);
-        pcb = NULL;
+        if (pcb != NULL)
+        {
+            pcb_destruir(pcb);
+            pcb = NULL;
+        }
         scheduler->siguiente_pid--;
     }
 
@@ -199,11 +299,16 @@ t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *
     scheduler->cola_ready = cola_pcb_crear("READY");
     scheduler->cola_block = cola_pcb_crear("BLOCK");
     scheduler->cola_exit = cola_pcb_crear("EXIT");
+    scheduler->algoritmo = SCHED_PLANIFICACION_FIFO;
+    scheduler->quantum_ms = 0u;
+    scheduler->queue_preemption = false;
+    scheduler->compactacion_en_curso = false;
+    scheduler->compactacion_pendientes = list_create();
     scheduler->enviar_memoria = enviar_memoria != NULL ? enviar_memoria : memoria_ok_sinop;
     scheduler->memoria_ctx = memoria_ctx;
 
     if (scheduler->pcbs == NULL || scheduler->cola_new == NULL || scheduler->cola_ready == NULL ||
-        scheduler->cola_block == NULL || scheduler->cola_exit == NULL)
+        scheduler->cola_block == NULL || scheduler->cola_exit == NULL || scheduler->compactacion_pendientes == NULL)
     {
         scheduler_destruir(scheduler);
         return NULL;
@@ -223,6 +328,11 @@ void scheduler_destruir(t_scheduler_state *scheduler)
     cola_pcb_destruir(scheduler->cola_ready, false);
     cola_pcb_destruir(scheduler->cola_block, false);
     cola_pcb_destruir(scheduler->cola_exit, false);
+    if (scheduler->compactacion_pendientes != NULL)
+    {
+        list_destroy_and_destroy_elements(scheduler->compactacion_pendientes, destruir_compactacion_pendiente);
+    }
+    free(scheduler->algoritmos_cmn);
     if (scheduler->pcbs != NULL)
     {
         list_destroy_and_destroy_elements(scheduler->pcbs, (void (*)(void *)) pcb_destruir);
@@ -243,6 +353,61 @@ void scheduler_set_log_sink(t_scheduler_state *scheduler, t_scheduler_log_sink s
     scheduler->log_sink = sink;
     scheduler->log_ctx = ctx;
     pthread_mutex_unlock(&scheduler->mutex);
+}
+
+bool scheduler_configurar_planificacion(t_scheduler_state *scheduler,
+                                        t_scheduler_algoritmo algoritmo,
+                                        const t_scheduler_algoritmo_cola *algoritmos_cmn,
+                                        size_t cantidad_colas_cmn,
+                                        uint32_t quantum_ms,
+                                        bool queue_preemption)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+    if (algoritmo == SCHED_PLANIFICACION_CMN && (algoritmos_cmn == NULL || cantidad_colas_cmn == 0u))
+    {
+        return false;
+    }
+    if ((algoritmo == SCHED_PLANIFICACION_RR || algoritmo == SCHED_PLANIFICACION_CMN) && quantum_ms == 0u)
+    {
+        for (size_t i = 0; algoritmo == SCHED_PLANIFICACION_CMN && i < cantidad_colas_cmn; i++)
+        {
+            if (algoritmos_cmn[i] == SCHED_COLA_RR)
+            {
+                return false;
+            }
+        }
+        if (algoritmo == SCHED_PLANIFICACION_RR)
+        {
+            return false;
+        }
+    }
+
+    t_scheduler_algoritmo_cola *copia = NULL;
+    if (algoritmo == SCHED_PLANIFICACION_CMN)
+    {
+        copia = calloc(cantidad_colas_cmn, sizeof(*copia));
+        if (copia == NULL)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < cantidad_colas_cmn; i++)
+        {
+            copia[i] = algoritmos_cmn[i];
+        }
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    free(scheduler->algoritmos_cmn);
+    scheduler->algoritmos_cmn = copia;
+    scheduler->cantidad_colas_cmn = algoritmo == SCHED_PLANIFICACION_CMN ? cantidad_colas_cmn : 0u;
+    scheduler->algoritmo = algoritmo;
+    scheduler->quantum_ms = quantum_ms;
+    scheduler->queue_preemption = queue_preemption;
+    pthread_mutex_unlock(&scheduler->mutex);
+    return true;
 }
 
 bool scheduler_enviar_memoria_mock(t_scheduler_state *scheduler, t_scheduler_mem_op op, uint32_t pid, const char *payload)
@@ -310,6 +475,7 @@ bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, con
         quitar_de_cola_si_esta(scheduler->cola_ready, pid);
         quitar_de_cola_si_esta(scheduler->cola_block, pid);
         pcb_liberar_cpu(pcb);
+        pcb->desalojo_prioridad_pendiente = false;
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
     }
@@ -355,6 +521,8 @@ bool scheduler_finalizar_proceso_con_recursos(t_scheduler_state *scheduler,
         }
         free(desbloqueados[i].nombre);
     }
+    mutex_table_remover_esperas_de_pcb(mutex_table, pid);
+    scheduler_recalcular_prioridades_mutex(scheduler, mutex_table);
 
     if (io_scheduler != NULL)
     {
@@ -438,7 +606,7 @@ size_t scheduler_dispatch_fifo(t_scheduler_state *scheduler,
         }
 
         pthread_mutex_lock(&scheduler->mutex);
-        if (cola_pcb_cantidad(scheduler->cola_ready) == 0u)
+        if (scheduler->compactacion_en_curso || cola_pcb_cantidad(scheduler->cola_ready) == 0u)
         {
             continuar = false;
         }
@@ -513,7 +681,7 @@ size_t scheduler_dispatch_rr(t_scheduler_state *scheduler,
         }
 
         pthread_mutex_lock(&scheduler->mutex);
-        if (cola_pcb_cantidad(scheduler->cola_ready) == 0u)
+        if (scheduler->compactacion_en_curso || cola_pcb_cantidad(scheduler->cola_ready) == 0u)
         {
             continuar = false;
         }
@@ -560,6 +728,159 @@ size_t scheduler_dispatch_rr(t_scheduler_state *scheduler,
     }
 
     return enviados;
+}
+
+size_t scheduler_dispatch_cmn(t_scheduler_state *scheduler,
+                              t_peer_registry *registry,
+                              t_scheduler_dispatch_sender enviar_dispatch,
+                              void *dispatch_ctx,
+                              t_scheduler_interrupt_sender enviar_interrupcion,
+                              void *interrupcion_ctx)
+{
+    if (scheduler == NULL || registry == NULL || enviar_dispatch == NULL)
+    {
+        return 0u;
+    }
+
+    size_t enviados = 0u;
+    bool continuar = true;
+
+    while (continuar)
+    {
+        t_pcb *pcb = NULL;
+        t_cpu_reserva reserva = {0};
+        t_scheduler_algoritmo_cola algoritmo_cola = SCHED_COLA_FIFO;
+
+        if (peer_registry_cpu_disponibles_count(registry) == 0u)
+        {
+            break;
+        }
+
+        pthread_mutex_lock(&scheduler->mutex);
+        if (scheduler->compactacion_en_curso ||
+            scheduler->algoritmo != SCHED_PLANIFICACION_CMN ||
+            cola_pcb_cantidad(scheduler->cola_ready) == 0u)
+        {
+            continuar = false;
+        }
+        else
+        {
+            pcb = desencolar_siguiente_cmn_sin_lock(scheduler);
+            algoritmo_cola = algoritmo_cola_para_pcb_sin_lock(scheduler, pcb);
+        }
+        pthread_mutex_unlock(&scheduler->mutex);
+
+        if (!continuar)
+        {
+            break;
+        }
+
+        if (pcb == NULL || !peer_registry_reservar_cpu_disponible(registry, pcb->pid, &reserva))
+        {
+            pthread_mutex_lock(&scheduler->mutex);
+            if (pcb != NULL)
+            {
+                cola_pcb_encolar(scheduler->cola_ready, pcb);
+            }
+            pthread_mutex_unlock(&scheduler->mutex);
+            break;
+        }
+
+        pthread_mutex_lock(&scheduler->mutex);
+        pcb_asignar_cpu(pcb, (int) reserva.cpu_runtime_id);
+        pcb->desalojo_prioridad_pendiente = false;
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXEC);
+        pthread_mutex_unlock(&scheduler->mutex);
+
+        if (!enviar_dispatch(reserva.fd, OP_DISPATCH, pcb->pid, pcb->dispatch_generation, dispatch_ctx))
+        {
+            peer_registry_liberar_cpu_por_id(registry, reserva.cpu_runtime_id);
+            pthread_mutex_lock(&scheduler->mutex);
+            pcb_liberar_cpu(pcb);
+            transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+            cola_pcb_encolar(scheduler->cola_ready, pcb);
+            pthread_mutex_unlock(&scheduler->mutex);
+            break;
+        }
+
+        if (algoritmo_cola == SCHED_COLA_RR)
+        {
+            iniciar_timer_rr(scheduler,
+                             pcb,
+                             &reserva,
+                             scheduler->quantum_ms,
+                             enviar_interrupcion,
+                             interrupcion_ctx);
+        }
+        enviados++;
+    }
+
+    return enviados;
+}
+
+bool scheduler_cmn_solicitar_desalojo_prioritario(t_scheduler_state *scheduler,
+                                                  t_peer_registry *registry,
+                                                  t_scheduler_interrupt_sender enviar_interrupcion,
+                                                  void *ctx,
+                                                  t_scheduler_desalojo_prioridad *desalojo_out)
+{
+    if (scheduler == NULL || registry == NULL || enviar_interrupcion == NULL)
+    {
+        return false;
+    }
+
+    uint32_t pid_victima = 0u;
+    uint32_t pid_nuevo = 0u;
+    uint32_t generacion = 0u;
+    int prioridad_victima = 0;
+    int prioridad_nueva = 0;
+    bool hay_victima = false;
+
+    pthread_mutex_lock(&scheduler->mutex);
+    bool habilitado = scheduler->algoritmo == SCHED_PLANIFICACION_CMN &&
+                      scheduler->queue_preemption &&
+                      !scheduler->compactacion_en_curso;
+    t_pcb *nuevo = habilitado ? mejor_ready_cmn_sin_lock(scheduler) : NULL;
+    t_pcb *victima = nuevo != NULL ? peor_exec_desalojable_sin_lock(scheduler, nuevo->prioridad_efectiva) : NULL;
+    if (victima != NULL)
+    {
+        victima->desalojo_prioridad_pendiente = true;
+        pid_victima = victima->pid;
+        prioridad_victima = victima->prioridad_efectiva;
+        generacion = victima->dispatch_generation;
+        pid_nuevo = nuevo->pid;
+        prioridad_nueva = nuevo->prioridad_efectiva;
+        hay_victima = true;
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    if (!hay_victima)
+    {
+        return false;
+    }
+
+    t_cpu_reserva cpu = {0};
+    if (!peer_registry_cpu_reserva_por_pid(registry, pid_victima, &cpu) ||
+        !enviar_interrupcion(cpu.fd, OP_INTERRUMPIR, pid_victima, SCHED_INT_DESALOJO_PRIORIDAD, ctx))
+    {
+        pthread_mutex_lock(&scheduler->mutex);
+        t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid_victima);
+        if (pcb != NULL && pcb->dispatch_generation == generacion)
+        {
+            pcb->desalojo_prioridad_pendiente = false;
+        }
+        pthread_mutex_unlock(&scheduler->mutex);
+        return false;
+    }
+
+    if (desalojo_out != NULL)
+    {
+        desalojo_out->pid_desalojado = pid_victima;
+        desalojo_out->prioridad_desalojado = prioridad_victima;
+        desalojo_out->pid_nuevo = pid_nuevo;
+        desalojo_out->prioridad_nueva = prioridad_nueva;
+    }
+    return true;
 }
 
 bool scheduler_rr_quantum_expirado(t_scheduler_state *scheduler,
@@ -621,6 +942,314 @@ bool scheduler_registrar_desalojo_quantum(t_scheduler_state *scheduler,
 
     peer_registry_liberar_cpu_por_pid(registry, pid);
     return true;
+}
+
+bool scheduler_registrar_desalojo_prioridad(t_scheduler_state *scheduler,
+                                            t_peer_registry *registry,
+                                            uint32_t pid,
+                                            uint32_t dispatch_generation)
+{
+    if (scheduler == NULL || registry == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool vigente = pcb != NULL && pcb->estado == ESTADO_EXEC &&
+                   pcb->dispatch_generation == dispatch_generation && pcb->cpu_id != -1;
+    if (vigente)
+    {
+        pcb_liberar_cpu(pcb);
+        pcb->desalojo_prioridad_pendiente = false;
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+        cola_pcb_encolar_frente(scheduler->cola_ready, pcb);
+        sem_post(&scheduler->sem_ready);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    if (!vigente)
+    {
+        return false;
+    }
+
+    peer_registry_liberar_cpu_por_pid(registry, pid);
+    return true;
+}
+
+bool scheduler_compactacion_en_curso(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    bool en_curso = scheduler->compactacion_en_curso;
+    pthread_mutex_unlock(&scheduler->mutex);
+    return en_curso;
+}
+
+static void limpiar_pendientes_compactacion_sin_lock(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL || scheduler->compactacion_pendientes == NULL)
+    {
+        return;
+    }
+
+    while (!list_is_empty(scheduler->compactacion_pendientes))
+    {
+        t_compactacion_pendiente *pendiente = list_remove(scheduler->compactacion_pendientes, 0);
+        destruir_compactacion_pendiente(pendiente);
+    }
+}
+
+static bool agregar_pendiente_compactacion_sin_lock(t_scheduler_state *scheduler, uint32_t pid, uint32_t dispatch_generation)
+{
+    if (scheduler == NULL || scheduler->compactacion_pendientes == NULL)
+    {
+        return false;
+    }
+
+    t_compactacion_pendiente *pendiente = malloc(sizeof(*pendiente));
+    if (pendiente == NULL)
+    {
+        return false;
+    }
+
+    pendiente->pid = pid;
+    pendiente->dispatch_generation = dispatch_generation;
+    list_add(scheduler->compactacion_pendientes, pendiente);
+    return true;
+}
+
+static bool remover_pendiente_compactacion_sin_lock(t_scheduler_state *scheduler,
+                                                    uint32_t pid,
+                                                    uint32_t dispatch_generation)
+{
+    if (scheduler == NULL || scheduler->compactacion_pendientes == NULL)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < list_size(scheduler->compactacion_pendientes); i++)
+    {
+        t_compactacion_pendiente *pendiente = list_get(scheduler->compactacion_pendientes, i);
+        if (pendiente != NULL && pendiente->pid == pid &&
+            (dispatch_generation == UINT32_MAX || pendiente->dispatch_generation == dispatch_generation))
+        {
+            t_compactacion_pendiente *removido = list_remove(scheduler->compactacion_pendientes, i);
+            destruir_compactacion_pendiente(removido);
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t scheduler_compactacion_solicitar_desalojos(t_scheduler_state *scheduler,
+                                                  t_peer_registry *registry,
+                                                  t_scheduler_interrupt_sender enviar_interrupcion,
+                                                  void *ctx,
+                                                  bool excluir_pid_actual,
+                                                  uint32_t pid_actual)
+{
+    if (scheduler == NULL || registry == NULL || enviar_interrupcion == NULL)
+    {
+        return 0u;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    limpiar_pendientes_compactacion_sin_lock(scheduler);
+    scheduler->compactacion_en_curso = true;
+
+    size_t max_exec = scheduler->pcbs != NULL ? (size_t) list_size(scheduler->pcbs) : 0u;
+    uint32_t *pids = max_exec > 0u ? calloc(max_exec, sizeof(*pids)) : NULL;
+    uint32_t *generaciones = max_exec > 0u ? calloc(max_exec, sizeof(*generaciones)) : NULL;
+    size_t cantidad = 0u;
+
+    for (int i = 0; pids != NULL && generaciones != NULL && i < list_size(scheduler->pcbs); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->pcbs, i);
+        if (pcb != NULL && pcb->estado == ESTADO_EXEC && pcb->cpu_id != -1)
+        {
+            if (excluir_pid_actual && pcb->pid == pid_actual)
+            {
+                pcb_liberar_cpu(pcb);
+                pcb->desalojo_prioridad_pendiente = false;
+                transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+                cola_pcb_encolar_frente(scheduler->cola_ready, pcb);
+                sem_post(&scheduler->sem_ready);
+                continue;
+            }
+            pids[cantidad] = pcb->pid;
+            generaciones[cantidad] = pcb->dispatch_generation;
+            agregar_pendiente_compactacion_sin_lock(scheduler, pcb->pid, pcb->dispatch_generation);
+            cantidad++;
+        }
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    size_t enviadas = 0u;
+    if (excluir_pid_actual)
+    {
+        peer_registry_liberar_cpu_por_pid(registry, pid_actual);
+    }
+    for (size_t i = 0; i < cantidad; i++)
+    {
+        t_cpu_reserva cpu = {0};
+        if (peer_registry_cpu_reserva_por_pid(registry, pids[i], &cpu) &&
+            enviar_interrupcion(cpu.fd, OP_INTERRUMPIR, pids[i], SCHED_INT_COMPACTACION, ctx))
+        {
+            enviadas++;
+        }
+        else
+        {
+            pthread_mutex_lock(&scheduler->mutex);
+            remover_pendiente_compactacion_sin_lock(scheduler, pids[i], generaciones[i]);
+            pthread_mutex_unlock(&scheduler->mutex);
+        }
+    }
+
+    free(pids);
+    free(generaciones);
+    return enviadas;
+}
+
+bool scheduler_registrar_desalojo_compactacion(t_scheduler_state *scheduler,
+                                               t_peer_registry *registry,
+                                               uint32_t pid,
+                                               uint32_t dispatch_generation,
+                                               bool *compactacion_lista_out)
+{
+    if (compactacion_lista_out != NULL)
+    {
+        *compactacion_lista_out = false;
+    }
+    if (scheduler == NULL || registry == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool pendiente = scheduler->compactacion_en_curso &&
+                     remover_pendiente_compactacion_sin_lock(scheduler, pid, dispatch_generation);
+    bool vigente = pendiente && pcb != NULL && pcb->estado == ESTADO_EXEC &&
+                   (dispatch_generation == UINT32_MAX || pcb->dispatch_generation == dispatch_generation) &&
+                   pcb->cpu_id != -1;
+    if (vigente)
+    {
+        pcb_liberar_cpu(pcb);
+        pcb->desalojo_prioridad_pendiente = false;
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+        cola_pcb_encolar_frente(scheduler->cola_ready, pcb);
+        sem_post(&scheduler->sem_ready);
+    }
+    bool lista = scheduler->compactacion_en_curso &&
+                 (scheduler->compactacion_pendientes == NULL ||
+                  list_is_empty(scheduler->compactacion_pendientes));
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    if (!vigente)
+    {
+        return false;
+    }
+
+    peer_registry_liberar_cpu_por_pid(registry, pid);
+    if (compactacion_lista_out != NULL)
+    {
+        *compactacion_lista_out = lista;
+    }
+    return true;
+}
+
+bool scheduler_compactacion_finalizar(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    scheduler->compactacion_en_curso = false;
+    limpiar_pendientes_compactacion_sin_lock(scheduler);
+    pthread_mutex_unlock(&scheduler->mutex);
+    return true;
+}
+
+size_t scheduler_finalizar_todos_por_bsod(t_scheduler_state *scheduler, t_peer_registry *registry)
+{
+    if (scheduler == NULL)
+    {
+        return 0u;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    size_t max_pcbs = scheduler->pcbs != NULL ? (size_t) list_size(scheduler->pcbs) : 0u;
+    uint32_t *pids = max_pcbs > 0u ? calloc(max_pcbs, sizeof(*pids)) : NULL;
+    size_t cantidad = 0u;
+
+    limpiar_pendientes_compactacion_sin_lock(scheduler);
+    scheduler->compactacion_en_curso = false;
+
+    for (int i = 0; pids != NULL && i < list_size(scheduler->pcbs); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->pcbs, i);
+        if (pcb == NULL || pcb->estado == ESTADO_EXIT)
+        {
+            continue;
+        }
+
+        pids[cantidad++] = pcb->pid;
+        quitar_de_cola_si_esta(scheduler->cola_new, pcb->pid);
+        quitar_de_cola_si_esta(scheduler->cola_ready, pcb->pid);
+        quitar_de_cola_si_esta(scheduler->cola_block, pcb->pid);
+        pcb_liberar_cpu(pcb);
+        pcb->desalojo_prioridad_pendiente = false;
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
+        cola_pcb_encolar(scheduler->cola_exit, pcb);
+        char *log_fin = scheduler_log_formatear_finalizacion(pcb->pid, "BSOD");
+        emitir_log_sin_lock(scheduler, log_fin);
+        free(log_fin);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    if (registry != NULL)
+    {
+        for (size_t i = 0; i < cantidad; i++)
+        {
+            peer_registry_liberar_cpu_por_pid(registry, pids[i]);
+        }
+    }
+    free(pids);
+    return cantidad;
+}
+
+size_t scheduler_recalcular_prioridades_mutex(t_scheduler_state *scheduler, t_mutex_table *mutex_table)
+{
+    if (scheduler == NULL || mutex_table == NULL)
+    {
+        return 0u;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    size_t max_cambios = scheduler->pcbs != NULL ? (size_t) list_size(scheduler->pcbs) : 0u;
+    t_cambio_prioridad_mutex *cambios = max_cambios > 0u ? calloc(max_cambios, sizeof(*cambios)) : NULL;
+    size_t cantidad_cambios = mutex_table_recalcular_herencias(mutex_table,
+                                                               scheduler->pcbs,
+                                                               cambios,
+                                                               max_cambios);
+    for (size_t i = 0; cambios != NULL && i < cantidad_cambios && i < max_cambios; i++)
+    {
+        char *log = scheduler_log_formatear_cambio_prioridad(cambios[i].pid,
+                                                             cambios[i].prioridad_anterior,
+                                                             cambios[i].prioridad_nueva);
+        emitir_log_sin_lock(scheduler, log);
+        free(log);
+    }
+    free(cambios);
+    pthread_mutex_unlock(&scheduler->mutex);
+    return cantidad_cambios;
 }
 
 t_pcb *scheduler_buscar_pcb(t_scheduler_state *scheduler, uint32_t pid)

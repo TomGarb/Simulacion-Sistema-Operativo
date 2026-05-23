@@ -32,6 +32,29 @@ typedef struct t_mutex_table t_mutex_table;
 typedef struct t_io_scheduler t_io_scheduler;
 
 #define SCHED_INT_FIN_QUANTUM 0u
+#define SCHED_INT_DESALOJO_PRIORIDAD 1u
+#define SCHED_INT_COMPACTACION 2u
+
+typedef enum
+{
+    SCHED_PLANIFICACION_FIFO = 0,
+    SCHED_PLANIFICACION_RR,
+    SCHED_PLANIFICACION_CMN
+} t_scheduler_algoritmo;
+
+typedef enum
+{
+    SCHED_COLA_FIFO = 0,
+    SCHED_COLA_RR
+} t_scheduler_algoritmo_cola;
+
+typedef struct
+{
+    uint32_t pid_desalojado;
+    int prioridad_desalojado;
+    uint32_t pid_nuevo;
+    int prioridad_nueva;
+} t_scheduler_desalojo_prioridad;
 
 typedef struct
 {
@@ -44,6 +67,13 @@ typedef struct
     t_cola_pcb *cola_ready;
     t_cola_pcb *cola_block;
     t_cola_pcb *cola_exit;
+    t_scheduler_algoritmo algoritmo;
+    t_scheduler_algoritmo_cola *algoritmos_cmn;
+    size_t cantidad_colas_cmn;
+    uint32_t quantum_ms;
+    bool queue_preemption;
+    bool compactacion_en_curso;
+    t_list *compactacion_pendientes;
     t_scheduler_mem_sender enviar_memoria;
     void *memoria_ctx;
     t_scheduler_log_sink log_sink;
@@ -53,6 +83,12 @@ typedef struct
 t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *memoria_ctx);
 void scheduler_destruir(t_scheduler_state *scheduler);
 void scheduler_set_log_sink(t_scheduler_state *scheduler, t_scheduler_log_sink sink, void *ctx);
+bool scheduler_configurar_planificacion(t_scheduler_state *scheduler,
+                                        t_scheduler_algoritmo algoritmo,
+                                        const t_scheduler_algoritmo_cola *algoritmos_cmn,
+                                        size_t cantidad_colas_cmn,
+                                        uint32_t quantum_ms,
+                                        bool queue_preemption);
 
 t_pcb *scheduler_crear_proceso_inicial(t_scheduler_state *scheduler, const char *path, int prioridad);
 t_pcb *scheduler_iniciar_proceso(t_scheduler_state *scheduler, const char *path, int prioridad);
@@ -79,6 +115,17 @@ size_t scheduler_dispatch_rr(t_scheduler_state *scheduler,
                              uint32_t quantum_ms,
                              t_scheduler_interrupt_sender enviar_interrupcion,
                              void *interrupcion_ctx);
+size_t scheduler_dispatch_cmn(t_scheduler_state *scheduler,
+                              t_peer_registry *registry,
+                              t_scheduler_dispatch_sender enviar_dispatch,
+                              void *dispatch_ctx,
+                              t_scheduler_interrupt_sender enviar_interrupcion,
+                              void *interrupcion_ctx);
+bool scheduler_cmn_solicitar_desalojo_prioritario(t_scheduler_state *scheduler,
+                                                  t_peer_registry *registry,
+                                                  t_scheduler_interrupt_sender enviar_interrupcion,
+                                                  void *ctx,
+                                                  t_scheduler_desalojo_prioridad *desalojo_out);
 bool scheduler_rr_quantum_expirado(t_scheduler_state *scheduler,
                                    uint32_t pid,
                                    uint32_t dispatch_generation,
@@ -90,6 +137,25 @@ bool scheduler_registrar_desalojo_quantum(t_scheduler_state *scheduler,
                                           uint32_t pid,
                                           uint32_t dispatch_generation,
                                           char **log_out);
+bool scheduler_registrar_desalojo_prioridad(t_scheduler_state *scheduler,
+                                            t_peer_registry *registry,
+                                            uint32_t pid,
+                                            uint32_t dispatch_generation);
+bool scheduler_compactacion_en_curso(t_scheduler_state *scheduler);
+size_t scheduler_compactacion_solicitar_desalojos(t_scheduler_state *scheduler,
+                                                  t_peer_registry *registry,
+                                                  t_scheduler_interrupt_sender enviar_interrupcion,
+                                                  void *ctx,
+                                                  bool excluir_pid_actual,
+                                                  uint32_t pid_actual);
+bool scheduler_registrar_desalojo_compactacion(t_scheduler_state *scheduler,
+                                               t_peer_registry *registry,
+                                               uint32_t pid,
+                                               uint32_t dispatch_generation,
+                                               bool *compactacion_lista_out);
+bool scheduler_compactacion_finalizar(t_scheduler_state *scheduler);
+size_t scheduler_finalizar_todos_por_bsod(t_scheduler_state *scheduler, t_peer_registry *registry);
+size_t scheduler_recalcular_prioridades_mutex(t_scheduler_state *scheduler, t_mutex_table *mutex_table);
 
 t_pcb *scheduler_buscar_pcb(t_scheduler_state *scheduler, uint32_t pid);
 uint32_t scheduler_siguiente_pid(t_scheduler_state *scheduler);

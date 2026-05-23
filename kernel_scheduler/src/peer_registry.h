@@ -74,6 +74,7 @@ bool peer_registry_reservar_cpu_disponible(t_peer_registry *registry, uint32_t p
 bool peer_registry_liberar_cpu_por_pid(t_peer_registry *registry, uint32_t pid);
 bool peer_registry_liberar_cpu_por_id(t_peer_registry *registry, uint32_t cpu_runtime_id);
 bool peer_registry_cpu_pid_por_fd(t_peer_registry *registry, int fd, uint32_t *pid_out);
+bool peer_registry_cpu_reserva_por_pid(t_peer_registry *registry, uint32_t pid, t_cpu_reserva *reserva_out);
 
 t_io_peer *peer_registry_add_io(t_peer_registry *registry, int fd, t_tipo_io_sched tipo, const char *nombre);
 bool peer_registry_remove_io_by_fd(t_peer_registry *registry, int fd);

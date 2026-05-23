@@ -89,3 +89,50 @@ char *scheduler_log_formatear_finalizacion(uint32_t pid, const char *motivo)
     }
     return resultado;
 }
+
+char *scheduler_log_formatear_cambio_prioridad(uint32_t pid, int prioridad_anterior, int prioridad_nueva)
+{
+    int needed = snprintf(NULL, 0, "## %u Cambio de prioridad: %d - %d", pid, prioridad_anterior, prioridad_nueva);
+    if (needed < 0)
+    {
+        return NULL;
+    }
+
+    char *resultado = malloc((size_t) needed + 1u);
+    if (resultado != NULL)
+    {
+        snprintf(resultado, (size_t) needed + 1u, "## %u Cambio de prioridad: %d - %d", pid, prioridad_anterior, prioridad_nueva);
+    }
+    return resultado;
+}
+
+char *scheduler_log_formatear_desalojo_prioridad(uint32_t pid_desalojado,
+                                                 int prioridad_desalojado,
+                                                 uint32_t pid_nuevo,
+                                                 int prioridad_nueva)
+{
+    int needed = snprintf(NULL,
+                          0,
+                          "## (%u) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %u con prioridad %d",
+                          pid_desalojado,
+                          prioridad_desalojado,
+                          pid_nuevo,
+                          prioridad_nueva);
+    if (needed < 0)
+    {
+        return NULL;
+    }
+
+    char *resultado = malloc((size_t) needed + 1u);
+    if (resultado != NULL)
+    {
+        snprintf(resultado,
+                 (size_t) needed + 1u,
+                 "## (%u) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %u con prioridad %d",
+                 pid_desalojado,
+                 prioridad_desalojado,
+                 pid_nuevo,
+                 prioridad_nueva);
+    }
+    return resultado;
+}
