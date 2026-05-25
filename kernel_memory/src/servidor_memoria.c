@@ -4,6 +4,7 @@
 #include "conexion.h"
 #include "handler_cpu.h"
 #include "handler_scheduler.h"
+#include "adm_memoria.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -58,6 +59,10 @@ static void* atender_cliente_nuevo(void* arg) {
                 info->fd       = socket_cliente;
                 list_add(list_sticks_conectados, info);
                 pthread_mutex_unlock(&mutex_list_sticks);
+
+                /* El nuevo stick amplia la memoria fisica total: lo reflejamos
+                 * en la administracion de huecos para poder asignar su espacio. */
+                administracion_memoria_ampliar(tamanio);
 
                 log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
             } else {

@@ -1,8 +1,11 @@
-#include "./handler_scheduler.h"
-#include "./globals.h"
-#include "../../utils/src/conexion.h"
-#include "../../utils/src/estructuras.h"
-#include "./configuracion.h"
+
+#include "handler_scheduler.h"
+#include "globals.h"
+#include "conexion.h"
+#include "estructuras.h"
+#include "configuracion.h"
+#include "adm_memoria.h"
+#include "traduccion.h"
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,41 +101,65 @@ void handler_scheduler(int socket) {
                 break;
             }
             case OP_LEER_MEMORIA: {
-                // Simulacion CP2
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 uint32_t direccion = buffer_leer_uint32(paquete->buffer);
                 uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
-                log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
-                enviar_resultado_memoria(socket, MEM_OK);
+
+                t_lectura_usuario lectura = traduccion_leer(pid, direccion, tamanio);
+
+                if (lectura.resultado == MEM_OK) {
+                    /* Respondemos con los bytes leidos. */
+                    t_buffer* resp_buf = buffer_crear(sizeof(uint32_t) + lectura.tamanio);
+                    buffer_agregar_string(resp_buf, lectura.tamanio, (char*) lectura.datos);
+                    t_paquete* resp_paq = paquete_crear(OP_LEER_MEMORIA, resp_buf);
+                    enviar_paquete(resp_paq, socket);
+                    paquete_destruir(resp_paq);
+                    free(lectura.datos);
+                } else {
+                    /* Ante error de traduccion (SEG_FAULT u otro), avisamos al
+                     * Scheduler con el codigo de resultado correspondiente. */
+                    enviar_resultado_memoria(socket, lectura.resultado);
+                }
                 break;
             }
             case OP_ESCRIBIR_MEMORIA: {
-                // Simulacion CP2
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 uint32_t direccion = buffer_leer_uint32(paquete->buffer);
-                uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
-                log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u", pid, direccion, tamanio);
-                enviar_resultado_memoria(socket, MEM_OK);
+                uint32_t tamanio;
+                char* datos = buffer_leer_string(paquete->buffer, &tamanio);
+
+                t_resultado_memoria resultado =
+                    traduccion_escribir(pid, direccion, tamanio, datos);
+
+                free(datos);
+                enviar_resultado_memoria(socket, resultado);
                 break;
             }
             case OP_CREAR_SEGMENTO: {
-                // Simulacion CP2
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 uint32_t id_segmento = buffer_leer_uint32(paquete->buffer);
                 uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
-                log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, id_segmento, tamanio);
-                enviar_resultado_memoria(socket, MEM_OK);
+
+                t_resultado_memoria resultado =
+                    administracion_memoria_crear_segmento(pid, id_segmento, tamanio);
+
+                enviar_resultado_memoria(socket, resultado);
                 break;
             }
             case OP_ELIMINAR_SEGMENTO: {
-                // Simulacion CP2
-                enviar_resultado_memoria(socket, MEM_OK);
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                uint32_t id_segmento = buffer_leer_uint32(paquete->buffer);
+
+                t_resultado_memoria resultado =
+                    administracion_memoria_eliminar_segmento(pid, id_segmento);
+
+                enviar_resultado_memoria(socket, resultado);
                 break;
             }
             case OP_MEMORIA_DISPONIBLE: {
-                // Simulacion CP2: devolver valor fijo de espacio libre
+                uint32_t libre = administracion_memoria_espacio_libre();
                 t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));
-                buffer_agregar_uint32(resp_buf, 512000); 
+                buffer_agregar_uint32(resp_buf, libre);
                 t_paquete* resp_paq = paquete_crear(OP_MEMORIA_DISPONIBLE, resp_buf);
                 enviar_paquete(resp_paq, socket);
                 paquete_destruir(resp_paq);
