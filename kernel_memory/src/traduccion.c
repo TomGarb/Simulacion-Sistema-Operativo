@@ -1,4 +1,4 @@
-#include "traduccion_memoria.h"
+#include "traduccion.h"
 #include "globals.h"
 #include "configuracion.h"
 #include "conexion.h"

@@ -1,8 +1,8 @@
-#include "./handler_cpu.h"
-#include "./globals.h"
-#include "../../utils/src/conexion.h"
-#include "../../utils/src/estructuras.h"
-#include "./configuracion.h"
+#include "handler_cpu.h"
+#include "globals.h"
+#include "conexion.h"
+#include "estructuras.h"
+#include "configuracion.h"
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
