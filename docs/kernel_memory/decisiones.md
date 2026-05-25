@@ -63,8 +63,52 @@ Cuando una unidad de CPU conectada le pida el contexto pero por algún motivo es
 
 ---
 
-## Decisiones Pendientes y Futuras Modificaciones (Para los Checkpoints 2/3)
+## Decisiones del Checkpoint 3 (Administración de Memoria Real)
 
-1. Falta definir en que momento ocurre la compactación de las tablas de segmentos.
-2. Algoritmia para la selección de bloque al asignar con base en la variable de configuracion de estrategias `ALLOCATION_STRATEGY`.
-3. Gestión del Handshake en la desconexión / recambio de Memory Sticks en vivo.
+### 1. Espacio Físico Global Contiguo
+
+**Decisión:** La memoria de usuario se modela como un único espacio físico global que resulta de concatenar los Memory Sticks en su orden de conexión. La `base` de cada segmento es una dirección sobre ese espacio global, y la traducción a la dirección local de cada stick (que arranca en 0) se realiza recién al momento de leer o escribir.
+
+**Justificación:**
+- El enunciado describe la memoria total como la suma de los sticks añadidos "al final" y contempla operaciones que "abarcan más de un Memory Stick". Un espacio global lineal es el modelo natural para eso.
+- Mantiene los contratos con el resto de los módulos intactos: el Scheduler nunca ve direcciones físicas ni huecos, solo el tamaño libre total y eventos (compactación, corrupción). El diseño del Scheduler no se ve afectado por esta elección.
+
+### 2. Lista de Huecos con Consolidación Automática
+
+**Decisión:** El espacio libre se administra con `list_huecos_libres` (lista de `t_hueco` ordenada por base). Al liberar un segmento, su espacio se reinserta y se fusiona con los huecos contiguos en una sola pasada.
+
+**Justificación:**
+- La consolidación inmediata reduce la fragmentación externa y posterga la necesidad de compactación.
+- Mantener la lista ordenada simplifica tanto la fusión como un eventual algoritmo de compactación futuro.
+
+### 3. Selección de Hueco según `ALLOCATION_STRATEGY`
+
+**Decisión:** La creación de segmento recorre los huecos y elige el candidato según la configuración: BEST toma el hueco más chico suficiente, WORST el más grande.
+
+### 4. Compactación Diferida vía `MEM_REQUIERE_COMPACTACION`
+
+**Decisión:** Cuando hay espacio libre total suficiente pero no contiguo, la creación de segmento responde `MEM_REQUIERE_COMPACTACION` en lugar de `MEM_OUT_OF_MEMORY`.
+
+**Justificación:**
+- Deja correctamente definido el contrato con el Scheduler desde ya, aunque la rutina de compactación se implemente en las entregas finales. No habrá que modificar el protocolo más adelante.
+
+### 5. Tabla de Segmentos como Fuente de Verdad
+
+**Decisión:** La asignación física vive en `dic_tablas_segmentos` (tabla por PID con `id`, `base`, `tamanio`). El contexto que se envía a la CPU se sincroniza desde esa tabla en cada `OP_OBTENER_CONTEXTO`.
+
+**Justificación:**
+- Evita inconsistencias entre la copia que tiene la CPU y la asignación real administrada por el Kernel Memory.
+
+### 6. Reparto de Lecturas/Escrituras entre Sticks
+
+**Decisión:** Una operación de lectura o escritura cuya dirección física global cruza el límite entre dos o más sticks se divide en tramos, cada uno dirigido al stick correspondiente con su dirección local, y luego se consolida como una única operación.
+
+---
+
+## Decisiones Pendientes y Futuras Modificaciones (Entregas Finales)
+
+1. ~~Falta definir en qué momento ocurre la compactación de las tablas de segmentos.~~ *Contrato resuelto en CP3 (`MEM_REQUIERE_COMPACTACION`); resta implementar la rutina de compactación.*
+2. ~~Algoritmia para la selección de bloque al asignar con base en `ALLOCATION_STRATEGY`.~~ *Resuelto en CP3 (Best/Worst Fit).*
+3. Gestión del Handshake en la desconexión / recambio de Memory Sticks en vivo, con notificación de corrupción al Scheduler.
+4. Notificación al Scheduler de memoria ampliada al conectarse un nuevo Memory Stick.
+5. Suspensión / des-suspensión de procesos contra el módulo SWAP (asignación de bloques por segmento).

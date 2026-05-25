@@ -35,13 +35,25 @@
 
 ---
 
-## Checkpoint 3: Sistema Total e Integración Full (02/05/2026)
+## Checkpoint 3: CPU Completa y Memoria (20/06/2026)
 
-### Objetivos Claves
-- [ ] Estabilidad inquebrantable a pesar de fallas en CPU u otros subcomponentes.
-- [ ] Resolución veloz de demoras o deadlock en `OP_ACTUALIZAR_CONTEXTO`.
-- [ ] Manejo correcto de la compactación total del ambiente inter-MS por parte del Kernel Memory si surge fragmentación externa al punto de no encontrar segmentos contiguos para las lógicas operativas.
-- [ ] Ejecutar el `script` general de Plu&Pray sin que Kernel Memory produzca memory leaks masivos sobre recursos del entorno de Linux Host.
+### Objetivos Completados
+- [x] **Esquema de memoria principal completo:** modelado del espacio físico global contiguo como concatenación de los Memory Sticks, con ampliación incremental al conectarse cada stick (`administracion_memoria_ampliar`).
+- [x] **Administración de espacio libre:** lista de huecos (`list_huecos_libres`) con inserción ordenada y consolidación automática de huecos adyacentes al liberar segmentos.
+- [x] **Algoritmos de selección de huecos:** implementación de Best Fit y Worst Fit según `ALLOCATION_STRATEGY`.
+- [x] **Creación real de segmentos (`OP_CREAR_SEGMENTO`):** validación contra `SEGMENT_MAX_SIZE`, asignación de base global y alta en la tabla del proceso; respuestas `MEM_OK`, `MEM_REQUIERE_COMPACTACION`, `MEM_OUT_OF_MEMORY` y `MEM_ERROR`.
+- [x] **Eliminación real de segmentos (`OP_ELIMINAR_SEGMENTO`):** baja de la tabla y liberación con consolidación de huecos.
+- [x] **Lectura y escritura reales (`OP_LEER_MEMORIA` / `OP_ESCRIBIR_MEMORIA`):** traducción lógica → física por segmentación, validación de Segmentation Fault y reparto de la operación entre los Memory Sticks involucrados (`OP_LEER_FISICO` / `OP_ESCRIBIR_FISICO`).
+- [x] **Espacio libre real:** `OP_MEMORIA_DISPONIBLE` reporta la suma real de los huecos, reemplazando el valor fijo del CP2.
+
+### Validación Realizada
+- ✅ Tests unitarios de `administracion_memoria`: fusión de huecos al ampliar, asignación correcta de bases con Best Fit, actualización del espacio libre, consolidación al eliminar, detección de `MEM_REQUIERE_COMPACTACION` ante fragmentación externa y rechazo por `SEGMENT_MAX_SIZE`.
+- ✅ Compilación limpia del módulo completo con `-Wall` sin warnings.
+
+### Pendiente (Entregas Finales)
+- [ ] Rutina de compactación (reordenar segmentos al inicio de la memoria tras el desalojo de CPUs, con `COMPACTION_DELAY`).
+- [ ] Suspensión / des-suspensión de procesos contra SWAP.
+- [ ] Notificación al Scheduler de memoria ampliada y de corrupción ante desconexión de un Memory Stick.
 
 ---
 
