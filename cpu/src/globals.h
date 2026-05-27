@@ -49,6 +49,8 @@ extern int            fd_scheduler;
 extern int            fd_memory;
 extern t_list        *lista_sticks;
 
+extern uint32_t       segment_max_size;
+
 extern t_cpu_context *contexto_actual;
 extern uint32_t       pid_actual;
 extern bool           pc_modificado;

@@ -12,6 +12,8 @@ int            fd_scheduler          = -1;
 int            fd_memory             = -1;
 t_list        *lista_sticks          = NULL;
 
+uint32_t       segment_max_size      = 0;
+
 t_cpu_context *contexto_actual       = NULL;
 uint32_t       pid_actual            = 0;
 bool           pc_modificado         = false;

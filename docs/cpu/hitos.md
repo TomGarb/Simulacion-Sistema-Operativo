@@ -31,7 +31,7 @@
       — Fetch: `fetch.c`; Ejecutando: `cpu_log_instruccion_ejecutada` (`execute.c`) + stubs `decode.c`; Interrupción: `interrupt.c`
 
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
-- [ ] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
+- [x] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
 - [ ] MMU: verificación SEG_FAULT
 - [ ] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
 - [ ] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
@@ -74,3 +74,4 @@
 | 2026-04-24 | Pruebas automáticas `cpu/tests/test_pipeline.c` | `make test-run` en `cpu/`: decode, execute (SET), fetch (stub fork + `socketpair`), `check_interrupt` + descarte por PID (`select`). |
 | 2026-04-24 | `obtener_contexto` al dispatch (D-19) | `memoria_contexto.c/h`, `main.c`; test `test_obtener_contexto`; contrato §CPU↔Kernel Memory. |
 | 2026-05-09 | Logs obligatorios Check 2 (Fetch, Ejecutando, Interrupción) | SDD §6: formatos exactos en `fetch.c`, `cpu_log_instruccion_ejecutada` + stubs `decode.c`, `interrupt.c`. |
+| 2026-05-27 | MMU: fórmulas de traducción (`mmu_translate`) | D-20: `segment_max_size` obtenido de `OP_LISTA_STICKS`; `mmu.h/c` implementa `num_segmento = dir_logica / segment_max_size`, `desplazamiento = dir_logica % segment_max_size`. |

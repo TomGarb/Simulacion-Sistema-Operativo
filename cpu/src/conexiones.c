@@ -85,6 +85,14 @@ void conectar_sticks(void){
         exit(EXIT_FAILURE);
     }
 
+    segment_max_size = buffer_leer_uint32(resp->buffer);
+    if (segment_max_size == 0){
+        log_error(logger, "SEGMENT_MAX_SIZE recibido de Kernel Memory es 0 — abortando");
+        paquete_destruir(resp);
+        exit(EXIT_FAILURE);
+    }
+    log_debug(logger, "SEGMENT_MAX_SIZE recibido de Kernel Memory: %u (D-20)", segment_max_size);
+
     uint32_t cantidad = buffer_leer_uint32(resp->buffer);
     log_debug(logger, "Kernel Memory informa %u Memory Stick(s) disponibles", cantidad);
 

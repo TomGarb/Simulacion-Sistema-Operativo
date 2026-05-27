@@ -211,6 +211,15 @@
 
 ---
 
+### D-20 — Obtención de SEGMENT_MAX_SIZE desde Kernel Memory
+- **Fecha**: 27-05-2026
+- **Decisión**: La CPU obtiene `SEGMENT_MAX_SIZE` como primer campo (`uint32_t`) de la respuesta `OP_LISTA_STICKS` (54) que ya solicita al arranque (D-11). El payload actualizado de `OP_LISTA_STICKS` es: `{uint32_t segment_max_size, uint32_t cantidad, ...sticks}`. El valor se almacena en la global `segment_max_size` (`globals.h/c`) y es inmutable durante la ejecución de la CPU. `mmu_translate()` lo usa para calcular `num_segmento = dir_logica / segment_max_size` y `desplazamiento = dir_logica % segment_max_size`.
+- **Justificación**: El SDD §5 especifica que `SEGMENT_MAX_SIZE` proviene del config de Kernel Memory, no de la CPU. Al incluirlo en `OP_LISTA_STICKS` se reutiliza el canal existente de "configuración de memoria al arranque" (D-11) sin agregar un opcode nuevo. El valor no cambia durante la ejecución (es de config), por lo que obtenerlo una vez al arranque es suficiente.
+- **Impacto**: `cpu/src/globals.h/c`, `cpu/src/conexiones.c`, `cpu/src/mmu.h/c`, Kernel Memory (debe preponer `SEGMENT_MAX_SIZE` en respuesta de `OP_LISTA_STICKS`).
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).
