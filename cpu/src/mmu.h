@@ -1,6 +1,8 @@
 #ifndef MMU_H_
 #define MMU_H_
 
+#include "contexto.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -14,6 +16,10 @@
  *
  * SEGMENT_MAX_SIZE se obtiene de Kernel Memory al arranque (D-20)
  * y reside en la global `segment_max_size` (globals.h).
+ *
+ * Decisiones aplicadas:
+ *   D-20 — segment_max_size obtenido de OP_LISTA_STICKS.
+ *   D-21 — Validación SEG_FAULT y notificación al Scheduler.
  */
 
 /*
@@ -43,5 +49,69 @@ typedef struct {
  *   resultado->desplazamiento = dir_logica % segment_max_size
  */
 bool mmu_translate(uint32_t dir_logica, t_dir_logica_traducida *resultado);
+
+/*
+ * mmu_buscar_segmento — busca un segmento por ID en la tabla de segmentos.
+ *
+ * Recibe:
+ *   num_segmento    — ID del segmento a buscar (calculado por mmu_translate).
+ *   tabla_segmentos — lista de t_segmento* del proceso (D-05).
+ *
+ * Retorna: puntero al t_segmento encontrado; NULL si no existe un segmento
+ *          con ese ID en la tabla.
+ *
+ * Efecto: ninguno (función pura de búsqueda).
+ */
+t_segmento *mmu_buscar_segmento(uint32_t num_segmento, t_list *tabla_segmentos);
+
+/*
+ * mmu_hay_segfault — determina si un acceso a memoria viola el límite del segmento.
+ *
+ * Recibe:
+ *   desplazamiento — offset dentro del segmento (de mmu_translate).
+ *   tamanio        — cantidad de bytes a leer/escribir.
+ *   segmento       — entrada de la tabla de segmentos (no NULL).
+ *
+ * Retorna: true si desplazamiento + tamanio > segmento->limite (ESPECIFICADO SDD §5).
+ *
+ * Efecto: ninguno (función pura de validación).
+ */
+bool mmu_hay_segfault(uint32_t desplazamiento, uint32_t tamanio, t_segmento *segmento);
+
+/*
+ * mmu_notificar_segfault — centraliza la respuesta ante SEG_FAULT (D-21).
+ *
+ * Recibe:
+ *   dir_logica — dirección lógica que causó la violación (para log).
+ *   tamanio    — tamaño del acceso que causó la violación (para log).
+ *
+ * Efecto:
+ *   1. log_error con los detalles del fault.
+ *   2. actualizar_contexto(pid_actual, contexto_actual) — persiste sin incrementar PC.
+ *   3. enviar_proceso_finalizado_segfault(pid_actual) — OP_PROCESO_FINALIZADO + FIN_SEG_FAULT.
+ *   4. pc_modificado = true, debe_devolver_control = true.
+ *
+ * Accede a globals: pid_actual, contexto_actual, pc_modificado, debe_devolver_control.
+ */
+void mmu_notificar_segfault(uint32_t dir_logica, uint32_t tamanio);
+
+/*
+ * mmu_validar_acceso — valida que un acceso a memoria no cause SEG_FAULT.
+ *
+ * Orquesta la traducción, búsqueda de segmento y verificación de límite.
+ * Si detecta SEG_FAULT (segmento inexistente o desplazamiento + tamaño > límite),
+ * llama a mmu_notificar_segfault (persiste contexto, notifica Scheduler, setea flags).
+ * El caller solo debe verificar el retorno y abortar la operación si es false.
+ *
+ * Recibe:
+ *   dir_logica — dirección lógica del acceso (SI o DI del proceso).
+ *   tamanio    — cantidad de bytes a leer/escribir.
+ *
+ * Retorna: true si el acceso es válido; false si SEG_FAULT (ya notificado).
+ *
+ * Accede a globals: segment_max_size, contexto_actual (tabla_segmentos),
+ *                   pid_actual, pc_modificado, debe_devolver_control.
+ */
+bool mmu_validar_acceso(uint32_t dir_logica, uint32_t tamanio);
 
 #endif /* MMU_H_ */

@@ -51,4 +51,14 @@ void enviar_proceso_finalizado(uint32_t pid, uint32_t motivo);
  */
 void enviar_proceso_finalizado_success(uint32_t pid);
 
+/*
+ * enviar_proceso_finalizado_segfault — envía OP_PROCESO_FINALIZADO con motivo
+ *                                      FIN_SEG_FAULT (1, utils t_motivo_finalizacion).
+ *
+ * Recibe: pid — PID del proceso que causó la violación de segmento.
+ * Retorna: void.
+ * Efecto: OP_PROCESO_FINALIZADO {pid, FIN_SEG_FAULT} por fd_scheduler.
+ */
+void enviar_proceso_finalizado_segfault(uint32_t pid);
+
 #endif /* MEMORIA_CONTEXTO_H_ */

@@ -220,6 +220,19 @@
 
 ---
 
+### D-21 — Validación y notificación de SEG_FAULT
+- **Fecha**: 27-05-2026
+- **Decisión**:
+  - **Validación**: la MMU expone `mmu_validar_acceso(dir_logica, tamanio)` como función de conveniencia que orquesta: (1) `mmu_translate` para obtener `num_segmento` y `desplazamiento`, (2) búsqueda del segmento en `contexto_actual->tabla_segmentos` por `id == num_segmento`, (3) chequeo `desplazamiento + tamanio > segmento->limite`. Si el segmento no se encuentra en la tabla, también se considera SEG_FAULT.
+  - **Notificación al Kernel**: se reutiliza `OP_PROCESO_FINALIZADO` (42) con motivo `FIN_SEG_FAULT` (valor 1 de `t_motivo_finalizacion` en utils). El contexto se persiste con `actualizar_contexto` **sin** incrementar el PC (el PC queda apuntando a la instrucción que causó el fault, igual que EXIT). Se setean `pc_modificado = true` y `debe_devolver_control = true` para cortar el ciclo de instrucción.
+  - **Building blocks**: `mmu_buscar_segmento(num_segmento, tabla_segmentos)` devuelve `t_segmento*` o NULL; `mmu_hay_segfault(desplazamiento, tamanio, segmento)` retorna `true` si hay violación de límite. Estas funciones reciben parámetros explícitos (sin globals) para facilitar testing. `mmu_notificar_segfault(dir_logica, tamanio)` centraliza la persistencia, notificación y flags.
+  - **`OP_SEG_FAULT` (43)**: existe en `conexion.h` como opcode dedicado, pero se decide **no** usarlo en este momento. `OP_PROCESO_FINALIZADO` + `FIN_SEG_FAULT` es consistente con EXIT (`OP_PROCESO_FINALIZADO` + `FIN_SUCCESS`) y el Scheduler ya debe manejar `OP_PROCESO_FINALIZADO` con distintos motivos. Si el equipo del Scheduler prefiere `OP_SEG_FAULT`, se puede migrar cambiando solo `mmu_notificar_segfault` sin afectar los callers.
+- **Justificación**: El SDD §5 y §5.1 especifican que la CPU debe detectar `desplazamiento + tamaño > límite` y devolver el proceso al Scheduler con motivo SEG_FAULT. Centralizar la lógica en la MMU (y no en cada executor) evita duplicación en los futuros `MOV_IN`, `MOV_OUT`, `COPY_MEM`, `STDOUT` y `STDIN`. No incluir `estructuras.h` en `mmu.c` (mismo criterio que D-18) requiere hardcodear `FIN_SEG_FAULT = 1` con comentario, o delegar a `memoria_contexto.c` que ya tiene el patrón.
+- **Impacto**: `cpu/src/mmu.h/c`, `cpu/src/memoria_contexto.h/c`. Los ejecutores de instrucciones con MMU (hitos pendientes del Check 3) llamarán a `mmu_validar_acceso` antes de operar.
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).

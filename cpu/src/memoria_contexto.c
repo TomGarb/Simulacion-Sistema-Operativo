@@ -155,3 +155,11 @@ void enviar_proceso_finalizado_success(uint32_t pid){
     /* FIN_SUCCESS = 0 en utils/src/estructuras.h (t_motivo_finalizacion). */
     enviar_proceso_finalizado(pid, 0u);
 }
+
+/*
+ * enviar_proceso_finalizado_segfault — ver contrato en memoria_contexto.h.
+ */
+void enviar_proceso_finalizado_segfault(uint32_t pid){
+    /* FIN_SEG_FAULT = 1 en utils/src/estructuras.h (t_motivo_finalizacion). */
+    enviar_proceso_finalizado(pid, 1u);
+}

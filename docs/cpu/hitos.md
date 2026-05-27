@@ -32,7 +32,7 @@
 
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
 - [x] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
-- [ ] MMU: verificación SEG_FAULT
+- [x] MMU: verificación SEG_FAULT
 - [ ] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
 - [ ] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
 - [ ] Split multi-stick: dividir operaciones que abarquen más de un Memory Stick
@@ -76,3 +76,4 @@
 | 2026-05-09 | Logs obligatorios Check 2 (Fetch, Ejecutando, Interrupción) | SDD §6: formatos exactos en `fetch.c`, `cpu_log_instruccion_ejecutada` + stubs `decode.c`, `interrupt.c`. |
 | 2026-05-27 | MMU: fórmulas de traducción (`mmu_translate`) | D-20: `segment_max_size` obtenido de `OP_LISTA_STICKS`; `mmu.h/c` implementa `num_segmento = dir_logica / segment_max_size`, `desplazamiento = dir_logica % segment_max_size`. |
 | 2026-05-27 | Test suite Check 2 (31 tests en `test_pipeline.c`) | Decode (18 opcodes + vacío + inválido), registros (11 regs + truncación 1B + D-17 pc_modificado), execute locales (SET/SUM/SUB/JNZ/NOOP), syscalls (MUTEX_CREATE/SLEEP/EXIT/INIT_PROC params erróneos/STDOUT+STDIN), fetch, obtener_contexto, check_interrupt (match/descarte/sin datos), serialización actualizar_contexto, pipeline integrado (lineal + JNZ loop + syscall PC pre-incrementado). |
+| 2026-05-27 | MMU: verificación SEG_FAULT (D-21) | `mmu_buscar_segmento`, `mmu_hay_segfault`, `mmu_notificar_segfault`, `mmu_validar_acceso` en `mmu.h/c`. `enviar_proceso_finalizado_segfault` en `memoria_contexto.h/c`. Usa `OP_PROCESO_FINALIZADO` + `FIN_SEG_FAULT`. PC no se incrementa ante fault. |
