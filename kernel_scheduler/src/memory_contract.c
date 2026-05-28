@@ -1,6 +1,7 @@
 #include "memory_contract.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define MEMORY_CONTRACT_MEM_OK 0u
 #define MEMORY_CONTRACT_MEM_ERROR 3u
@@ -110,14 +111,51 @@ bool memory_contract_leer(int fd_memoria, uint32_t pid, uint32_t direccion, uint
     {
         *contenido_out = NULL;
     }
-    if (!memory_contract_ejecutar_operacion(fd_memoria, SCHED_MEM_READ, pid, direccion, cantidad, NULL, 0u))
+    if (!memory_contract_enviar_operacion(fd_memoria, SCHED_MEM_READ, pid, direccion, cantidad, NULL, 0u))
     {
         return false;
     }
-    char *contenido = calloc((size_t) cantidad + 1u, sizeof(char));
+    t_paquete *respuesta = recibir_paquete(fd_memoria);
+    if (respuesta == NULL)
+    {
+        return false;
+    }
+    if (respuesta->codigo_operacion != OP_LEER_MEMORIA)
+    {
+        bool ok = false;
+        if (respuesta->codigo_operacion == OP_RESULTADO_OPERACION_MEMORIA &&
+            respuesta->buffer != NULL &&
+            respuesta->buffer->size >= sizeof(uint32_t))
+        {
+            respuesta->buffer->offset = 0;
+            ok = buffer_leer_uint32(respuesta->buffer) == MEMORY_CONTRACT_MEM_OK;
+        }
+        paquete_destruir(respuesta);
+        return ok;
+    }
+    uint32_t len = 0u;
+    char *contenido = buffer_leer_string(respuesta->buffer, &len);
+    paquete_destruir(respuesta);
+    if (contenido == NULL)
+    {
+        return false;
+    }
+    if (len < cantidad)
+    {
+        char *ajustado = realloc(contenido, (size_t)cantidad + 1u);
+        if (ajustado != NULL)
+        {
+            contenido = ajustado;
+            memset(contenido + len, 0, cantidad - len + 1u);
+        }
+    }
     if (contenido_out != NULL)
     {
         *contenido_out = contenido;
     }
-    return contenido != NULL;
+    else
+    {
+        free(contenido);
+    }
+    return true;
 }

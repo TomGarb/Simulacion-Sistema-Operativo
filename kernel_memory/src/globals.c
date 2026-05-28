@@ -2,6 +2,7 @@
 #include "configuracion.h"
 #include "config_utils.h"
 #include <stdlib.h>
+#include <unistd.h>
 
 t_log* logger;
 uint32_t next_stick_id = 0;
@@ -42,6 +43,9 @@ void inicializar_globals(void) {
 static void liberar_stick_info(t_stick_km_info* info) {
     free(info->ip);
     free(info->puerto);
+    if (info->fd_operaciones != -1) {
+        close(info->fd_operaciones);
+    }
     free(info);
 }
 

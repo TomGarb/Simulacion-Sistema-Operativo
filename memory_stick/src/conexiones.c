@@ -2,6 +2,7 @@
 #include "configuracion.h"
 #include "globals.h"
 #include <conexion.h>
+#include <estructuras.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -61,14 +62,19 @@ static void* atender_cpu(void* arg) {
 
     t_modulo modulo = (t_modulo)id_modulo;
 
-    if (modulo == MODULO_CPU) {
+    if (modulo == MODULO_CPU || modulo == MODULO_KERNEL_MEMORY) {
         char *cpu_id_str = NULL;
-        t_paquete *id_paq = recibir_paquete(socket_cliente);
-        if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
-            uint32_t len;
-            cpu_id_str = buffer_leer_string(id_paq->buffer, &len);
+        t_paquete *id_paq = NULL;
+        if (modulo == MODULO_CPU) {
+            id_paq = recibir_paquete(socket_cliente);
+            if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+                uint32_t len;
+                cpu_id_str = buffer_leer_string(id_paq->buffer, &len);
+            }
         }
-        log_info(logger, "## CPU %s Conectada", cpu_id_str ? cpu_id_str : "??");
+        log_info(logger, "## %s %s Conectada",
+                 modulo == MODULO_CPU ? "CPU" : "Kernel Memory",
+                 cpu_id_str ? cpu_id_str : "");
         free(cpu_id_str);
         if (id_paq) paquete_destruir(id_paq);
 
@@ -86,6 +92,10 @@ static void* atender_cpu(void* arg) {
                     if (direccion + tamanio > tamanio_memoria) {
                         log_error(logger, "Lectura fuera de rango: %u + %u > %u",
                                   direccion, tamanio, tamanio_memoria);
+                        t_buffer *buffer_respuesta = buffer_crear(0);
+                        t_paquete *respuesta = paquete_crear(OP_LEER_FISICO, buffer_respuesta);
+                        enviar_paquete(respuesta, socket_cliente);
+                        paquete_destruir(respuesta);
                         paquete_destruir(paquete);
                         break;
                     }
@@ -121,6 +131,11 @@ static void* atender_cpu(void* arg) {
                     if (direccion + tamanio > tamanio_memoria) {
                         log_error(logger, "Escritura fuera de rango: %u + %u > %u",
                                   direccion, tamanio, tamanio_memoria);
+                        t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
+                        buffer_agregar_uint32(buffer_respuesta, MEM_ERROR);
+                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
+                        enviar_paquete(respuesta, socket_cliente);
+                        paquete_destruir(respuesta);
                         free(datos);
                         paquete_destruir(paquete);
                         break;
@@ -134,7 +149,8 @@ static void* atender_cpu(void* arg) {
                     free(datos);
 
                     /* Enviar confirmación */
-                    t_buffer *buffer_respuesta = buffer_crear(0);
+                    t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
+                    buffer_agregar_uint32(buffer_respuesta, MEM_OK);
                     t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
                     enviar_paquete(respuesta, socket_cliente);
                     paquete_destruir(respuesta);

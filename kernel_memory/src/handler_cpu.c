@@ -116,7 +116,7 @@ void handler_cpu(int socket) {
                 pthread_mutex_lock(&mutex_list_sticks);
                 uint32_t cantidad = (uint32_t)list_size(list_sticks_conectados);
 
-                uint32_t buf_size = sizeof(uint32_t);
+                uint32_t buf_size = sizeof(uint32_t) * 2;
                 for (int i = 0; i < (int)cantidad; i++) {
                     t_stick_km_info *s = list_get(list_sticks_conectados, i);
                     buf_size += sizeof(uint32_t) * 2
@@ -125,6 +125,7 @@ void handler_cpu(int socket) {
                 }
 
                 t_buffer *resp_buf = buffer_crear(buf_size);
+                buffer_agregar_uint32(resp_buf, memoria_config.SEGMENT_MAX_SIZE);
                 buffer_agregar_uint32(resp_buf, cantidad);
                 for (int i = 0; i < (int)cantidad; i++) {
                     t_stick_km_info *s = list_get(list_sticks_conectados, i);

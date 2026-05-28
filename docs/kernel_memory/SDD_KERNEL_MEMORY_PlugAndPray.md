@@ -148,6 +148,7 @@ Esta sección describe la administración real de la memoria de usuario (`CP3`),
   - `MEM_OUT_OF_MEMORY`: no hay espacio libre total suficiente.
   - `MEM_ERROR`: el tamaño excede `SEGMENT_MAX_SIZE` u otro error.
 - **Eliminación (`OP_ELIMINAR_SEGMENTO`)**: recibe `PID` e `id_segmento`, quita la entrada de la tabla y libera su espacio consolidando huecos.
+- **Finalización (`OP_FINALIZAR_PROCESO`)**: además de destruir contexto y script, libera todos los segmentos del PID y reincorpora sus espacios como huecos libres. Esto evita perder memoria física cuando el Scheduler finaliza un proceso.
 
 ### 5.4 Lectura y escritura de datos
 
@@ -161,12 +162,18 @@ Esta sección describe la administración real de la memoria de usuario (`CP3`),
 
 ### 5.5 Contrato con el módulo Memory Stick
 
-El Kernel Memory dialoga con cada Memory Stick mediante los siguientes payloads (a acordar con el equipo de Memory Stick):
+El Kernel Memory registra el tamaño, IP y puerto publicados por cada Memory Stick. Para las operaciones físicas abre una conexión al servidor del stick correspondiente y usa direcciones locales a ese stick. Los payloads son:
 
 | Operación | Payload enviado | Respuesta |
 |---|---|---|
 | `OP_ESCRIBIR_FISICO` | `[uint32 dir_local][uint32 tamanio][tamanio bytes]` | `[uint32 resultado]` |
 | `OP_LEER_FISICO` | `[uint32 dir_local][uint32 tamanio]` | `[tamanio bytes]` |
+
+### 5.6 Alcance CP3
+
+En CP3 la compactación todavía no se ejecuta. Cuando la memoria libre total alcanza pero está fragmentada, `OP_CREAR_SEGMENTO` responde `MEM_REQUIERE_COMPACTACION` y deja el caso preparado para la entrega final.
+
+La suspensión/des-suspensión contra SWAP también queda fuera de CP3. SWAP se identifica y reporta sus tamaños, pero Kernel Memory no mueve segmentos a SWAP en este checkpoint.
 
 ---
 
@@ -177,7 +184,7 @@ El Kernel Memory dialoga con cada Memory Stick mediante los siguientes payloads 
 2. Manda tamaño y datos IP:Puerto donde escucha un servidor del MS.
 3. El servidor le otorga un `stick_id` secuencial y lo encola.
 4. Su tamaño amplía el espacio físico total y se incorpora como espacio libre al final del esquema de huecos (`administracion_memoria_ampliar`).
-5. Cuando un CPU lo solicita (`OP_OBTENER_STICKS`), KM envía este reporte consolidado con todos los MS para que las MMUs conformen el pool completo de memoria para Segmentación distribuida.
+5. Cuando un CPU lo solicita (`OP_OBTENER_STICKS`), KM envía primero `SEGMENT_MAX_SIZE` y luego el reporte consolidado con todos los MS para que la MMU pueda traducir direcciones lógicas y conformar el pool completo de memoria.
 
 > **`A DEFINIR` (etapa final):** la notificación al Kernel Scheduler de que se dispone de más memoria al conectarse un stick, y la notificación de corrupción ante su desconexión, quedan pendientes para las entregas finales.
 

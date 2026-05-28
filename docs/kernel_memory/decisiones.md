@@ -103,6 +103,30 @@ Cuando una unidad de CPU conectada le pida el contexto pero por algún motivo es
 
 **Decisión:** Una operación de lectura o escritura cuya dirección física global cruza el límite entre dos o más sticks se divide en tramos, cada uno dirigido al stick correspondiente con su dirección local, y luego se consolida como una única operación.
 
+### 7. Conexión Operativa Kernel Memory → Memory Stick
+
+**Decisión:** La conexión inicial del Memory Stick con Kernel Memory se usa como canal de presentación/control. Para leer y escribir datos físicos, Kernel Memory abre una conexión contra el servidor publicado por el Memory Stick y envía `OP_LEER_FISICO` / `OP_ESCRIBIR_FISICO`.
+
+**Justificación:**
+- El Memory Stick es quien expone el servidor que atiende operaciones físicas.
+- Mantiene la dirección física local del stick aislada del resto del sistema: Scheduler y CPU siguen trabajando con direcciones lógicas o tablas de segmentos.
+
+### 8. `OP_LISTA_STICKS` incluye `SEGMENT_MAX_SIZE`
+
+**Decisión:** La respuesta a `OP_OBTENER_STICKS` envía primero `SEGMENT_MAX_SIZE`, luego la cantidad de sticks y finalmente los metadatos de cada stick.
+
+**Justificación:**
+- La CPU necesita `SEGMENT_MAX_SIZE` para su MMU antes de ejecutar instrucciones que acceden memoria.
+- Evita duplicar configuración de segmentación en el módulo CPU.
+
+### 9. Liberación de memoria al finalizar Proceso
+
+**Decisión:** `OP_FINALIZAR_PROCESO` libera todos los segmentos asociados al PID antes de destruir la tabla del proceso.
+
+**Justificación:**
+- El enunciado exige liberar todos los segmentos y estructuras asociadas.
+- Si se destruye la tabla sin reinsertar sus segmentos como huecos, la memoria física queda perdida para futuros procesos.
+
 ---
 
 ## Decisiones Pendientes y Futuras Modificaciones (Entregas Finales)

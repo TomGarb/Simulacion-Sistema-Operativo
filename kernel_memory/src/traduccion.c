@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 /* --- Contrato de payload acordado con el modulo Memory Stick ---
  *
@@ -82,7 +83,19 @@ static bool localizar_stick(uint32_t dir_global, int* fd, uint32_t* base_local,
     for (int i = 0; i < list_size(list_sticks_conectados); i++) {
         t_stick_km_info* s = list_get(list_sticks_conectados, i);
         if (dir_global < acumulado + s->tamanio) {
-            *fd         = s->fd;
+            if (s->fd_operaciones == -1) {
+                int nuevo_fd = conectar_a_servidor(s->ip, s->puerto);
+                if (nuevo_fd == -1 || handshake_enviar(nuevo_fd, MODULO_KERNEL_MEMORY) == -1) {
+                    if (nuevo_fd != -1) {
+                        close(nuevo_fd);
+                    }
+                    pthread_mutex_unlock(&mutex_list_sticks);
+                    log_error(logger, "No se pudo conectar al Memory Stick %u para operaciones", s->stick_id);
+                    return false;
+                }
+                s->fd_operaciones = nuevo_fd;
+            }
+            *fd         = s->fd_operaciones;
             *base_local = dir_global - acumulado;
             *restante   = s->tamanio - *base_local;
             pthread_mutex_unlock(&mutex_list_sticks);
@@ -151,7 +164,12 @@ t_resultado_memoria traduccion_escribir(uint32_t pid, uint32_t dir_logica,
     log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %u",
              pid, dir_fisica, tamanio);
 
-    /* Reparto del pedido entre los sticks involucrados. */
+    return traduccion_escribir_fisico(dir_fisica, tamanio, datos);
+}
+
+t_resultado_memoria traduccion_escribir_fisico(uint32_t dir_fisica,
+                                               uint32_t tamanio,
+                                               void* datos) {
     uint32_t escritos = 0;
     while (escritos < tamanio) {
         int fd;
@@ -185,27 +203,39 @@ t_lectura_usuario traduccion_leer(uint32_t pid, uint32_t dir_logica, uint32_t ta
              pid, dir_fisica, tamanio);
 
     void* datos = malloc(tamanio > 0 ? tamanio : 1);
+    if (datos == NULL) {
+        return salida;
+    }
 
-    uint32_t leidos = 0;
-    while (leidos < tamanio) {
-        int fd;
-        uint32_t base_local, restante;
-        if (!localizar_stick(dir_fisica + leidos, &fd, &base_local, &restante)) {
-            log_error(logger, "Direccion fisica %u fuera de rango", dir_fisica + leidos);
-            free(datos);
-            return salida;
-        }
-
-        uint32_t tramo = (tamanio - leidos < restante) ? (tamanio - leidos) : restante;
-        if (leer_de_stick(fd, base_local, (char*)datos + leidos, tramo) != MEM_OK) {
-            free(datos);
-            return salida;
-        }
-        leidos += tramo;
+    if (traduccion_leer_fisico(dir_fisica, tamanio, datos) != MEM_OK) {
+        free(datos);
+        return salida;
     }
 
     salida.resultado = MEM_OK;
     salida.datos     = datos;
     salida.tamanio   = tamanio;
     return salida;
+}
+
+t_resultado_memoria traduccion_leer_fisico(uint32_t dir_fisica,
+                                           uint32_t tamanio,
+                                           void* destino) {
+    uint32_t leidos = 0;
+    while (leidos < tamanio) {
+        int fd;
+        uint32_t base_local, restante;
+        if (!localizar_stick(dir_fisica + leidos, &fd, &base_local, &restante)) {
+            log_error(logger, "Direccion fisica %u fuera de rango", dir_fisica + leidos);
+            return MEM_ERROR;
+        }
+
+        uint32_t tramo = (tamanio - leidos < restante) ? (tamanio - leidos) : restante;
+        if (leer_de_stick(fd, base_local, (char*)destino + leidos, tramo) != MEM_OK) {
+            return MEM_ERROR;
+        }
+        leidos += tramo;
+    }
+
+    return MEM_OK;
 }

@@ -153,16 +153,82 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
 static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx)
 {
     (void) ctx;
+    if (contenido_out != NULL)
+    {
+        *contenido_out = NULL;
+    }
     pthread_mutex_lock(&mutex_kernel_memory);
     hay_pid_operacion_memoria_actual = true;
     pid_operacion_memoria_actual = pid;
-    bool ok = ejecutar_operacion_memoria_kernel(SCHED_MEM_READ, pid, direccion, cantidad, NULL, 0u);
+
+    bool ok = memory_contract_enviar_operacion(fd_kernel_memory,
+                                               SCHED_MEM_READ,
+                                               pid,
+                                               direccion,
+                                               cantidad,
+                                               NULL,
+                                               0u);
+    char *contenido = NULL;
+    while (ok)
+    {
+        t_paquete *respuesta = recibir_paquete(fd_kernel_memory);
+        if (respuesta == NULL)
+        {
+            ok = false;
+            break;
+        }
+
+        if (respuesta->codigo_operacion == OP_LEER_MEMORIA)
+        {
+            uint32_t len = 0u;
+            contenido = buffer_leer_string(respuesta->buffer, &len);
+            if (len < cantidad)
+            {
+                char *ajustado = realloc(contenido, (size_t)cantidad + 1u);
+                if (ajustado != NULL)
+                {
+                    contenido = ajustado;
+                    memset(contenido + len, 0, cantidad - len + 1u);
+                }
+            }
+            paquete_destruir(respuesta);
+            break;
+        }
+
+        if (respuesta->codigo_operacion == OP_RESULTADO_OPERACION_MEMORIA)
+        {
+            if (respuesta->buffer != NULL)
+            {
+                respuesta->buffer->offset = 0;
+            }
+            uint32_t resultado = respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
+                                 buffer_leer_uint32(respuesta->buffer) : RESULTADO_MEMORIA_ERROR;
+            ok = resultado == RESULTADO_MEMORIA_OK;
+            paquete_destruir(respuesta);
+            break;
+        }
+
+        bool corrupcion_memoria = respuesta->codigo_operacion == OP_CORRUPCION_MEMORIA;
+        t_conexiones_runtime runtime = runtime_kernel_memory_desde_globals();
+        bool procesado = conexiones_procesar_paquete_kernel_memory(&runtime, respuesta);
+        paquete_destruir(respuesta);
+        if (!procesado || corrupcion_memoria)
+        {
+            ok = false;
+            break;
+        }
+    }
+
     hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
     if (contenido_out != NULL)
     {
-        *contenido_out = ok ? calloc((size_t) cantidad + 1u, sizeof(char)) : NULL;
+        *contenido_out = ok ? contenido : NULL;
         ok = ok && *contenido_out != NULL;
+    }
+    else
+    {
+        free(contenido);
     }
     return ok;
 }

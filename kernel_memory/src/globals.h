@@ -13,7 +13,8 @@ typedef struct {
     uint32_t tamanio;
     char*    ip;
     char*    puerto;
-    int      fd;
+    int      fd_control;
+    int      fd_operaciones;
 } t_stick_km_info;
 
 extern t_log* logger;

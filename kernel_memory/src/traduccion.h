@@ -34,4 +34,13 @@ t_lectura_usuario traduccion_leer(uint32_t pid, uint32_t dir_logica, uint32_t ta
 t_resultado_memoria traduccion_escribir(uint32_t pid, uint32_t dir_logica,
                                         uint32_t tamanio, void* datos);
 
+/* Accesos por direccion fisica global, usados internamente para operar contra
+ * Memory Sticks una vez validado el segmento. */
+t_resultado_memoria traduccion_leer_fisico(uint32_t dir_fisica,
+                                           uint32_t tamanio,
+                                           void* destino);
+t_resultado_memoria traduccion_escribir_fisico(uint32_t dir_fisica,
+                                               uint32_t tamanio,
+                                               void* datos);
+
 #endif

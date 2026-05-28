@@ -240,3 +240,35 @@ t_resultado_memoria administracion_memoria_eliminar_segmento(uint32_t pid,
 
     return MEM_OK;
 }
+
+t_resultado_memoria administracion_memoria_liberar_segmentos_proceso(uint32_t pid) {
+    pthread_mutex_lock(&mutex_dic_tablas_segmentos);
+    t_list* tabla = obtener_tabla_segmentos(pid);
+    if (tabla == NULL) {
+        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+        return MEM_ERROR;
+    }
+
+    t_list* liberados = list_create();
+    while (!list_is_empty(tabla)) {
+        t_segmento* seg = list_remove(tabla, 0);
+        if (liberados != NULL) {
+            list_add(liberados, seg);
+        } else {
+            free(seg);
+        }
+    }
+    pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+
+    if (liberados != NULL) {
+        pthread_mutex_lock(&mutex_list_huecos_libres);
+        for (int i = 0; i < list_size(liberados); i++) {
+            t_segmento* seg = list_get(liberados, i);
+            liberar_espacio(seg->base, seg->tamanio);
+        }
+        pthread_mutex_unlock(&mutex_list_huecos_libres);
+        list_destroy_and_destroy_elements(liberados, free);
+    }
+
+    return MEM_OK;
+}

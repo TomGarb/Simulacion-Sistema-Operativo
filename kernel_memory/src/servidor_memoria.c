@@ -56,7 +56,8 @@ static void* atender_cliente_nuevo(void* arg) {
                 info->tamanio  = tamanio;
                 info->ip       = ip;
                 info->puerto   = puerto;
-                info->fd       = socket_cliente;
+                info->fd_control = socket_cliente;
+                info->fd_operaciones = -1;
                 list_add(list_sticks_conectados, info);
                 pthread_mutex_unlock(&mutex_list_sticks);
 

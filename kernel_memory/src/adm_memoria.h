@@ -51,4 +51,7 @@ t_resultado_memoria administracion_memoria_crear_segmento(uint32_t pid,
 t_resultado_memoria administracion_memoria_eliminar_segmento(uint32_t pid,
                                                              uint32_t id_segmento);
 
+/* Libera todos los segmentos de un Proceso, manteniendo su tabla vacia. */
+t_resultado_memoria administracion_memoria_liberar_segmentos_proceso(uint32_t pid);
+
 #endif

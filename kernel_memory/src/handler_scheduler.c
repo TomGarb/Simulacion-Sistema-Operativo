@@ -82,6 +82,8 @@ void handler_scheduler(int socket) {
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 char str_pid[16];
                 sprintf(str_pid, "%u", pid);
+
+                administracion_memoria_liberar_segmentos_proceso(pid);
                 
                 pthread_mutex_lock(&mutex_dic_contextos);
                 t_contexto* ctx = (t_contexto*) dictionary_remove(dic_contextos, str_pid);
@@ -125,11 +127,14 @@ void handler_scheduler(int socket) {
             case OP_ESCRIBIR_MEMORIA: {
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 uint32_t direccion = buffer_leer_uint32(paquete->buffer);
-                uint32_t tamanio;
-                char* datos = buffer_leer_string(paquete->buffer, &tamanio);
+                uint32_t tamanio = buffer_leer_uint32(paquete->buffer);
+                void* datos = malloc(tamanio > 0 ? tamanio : 1);
+                if (datos != NULL && tamanio > 0) {
+                    buffer_leer(paquete->buffer, datos, tamanio);
+                }
 
                 t_resultado_memoria resultado =
-                    traduccion_escribir(pid, direccion, tamanio, datos);
+                    datos != NULL ? traduccion_escribir(pid, direccion, tamanio, datos) : MEM_ERROR;
 
                 free(datos);
                 enviar_resultado_memoria(socket, resultado);

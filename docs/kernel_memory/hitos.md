@@ -28,10 +28,12 @@
 - [x] **Mocks de Planificación CP2:** Respuestas ficticias controladas ante `OP_LEER_MEMORIA`, `OP_ESCRIBIR_MEMORIA` y segmentación retornando `MEM_OK` para evitar interrupción del flujo simulado del Scheduler en Checkpoint 2.
 - [x] **Mock de Espacio Libre:** Simulación de la respuesta a encuestas de balanceo retornando un valor constante de memoria disponible.
 
-### Objetivos Pendientes (Transición a CP3)
-- [ ] Incorporación final de la recolección de MS: Logística operativa de reenvío de métricas a la CPU con `OP_OBTENER_STICKS`.
-- [ ] Definición funcional de `ALLOCATION_STRATEGY` y tabla de huecos libres para la asignación real a segmentos físicos.
-- [ ] Interfaz operativa con módulo de `SWAP` para swap in / swap out provisto por Scheduler.
+### Objetivos Resueltos en CP3
+- [x] Incorporación final de la recolección de MS: Kernel Memory responde `OP_OBTENER_STICKS` con `SEGMENT_MAX_SIZE` y la lista de Memory Sticks conectados.
+- [x] Definición funcional de `ALLOCATION_STRATEGY` y tabla de huecos libres para la asignación real a segmentos físicos.
+
+### Fuera de CP3
+- [ ] Interfaz operativa con módulo de `SWAP` para swap in / swap out provisto por Scheduler. Queda para entregas finales junto con suspensión/des-suspensión.
 
 ---
 
@@ -44,10 +46,15 @@
 - [x] **Creación real de segmentos (`OP_CREAR_SEGMENTO`):** validación contra `SEGMENT_MAX_SIZE`, asignación de base global y alta en la tabla del proceso; respuestas `MEM_OK`, `MEM_REQUIERE_COMPACTACION`, `MEM_OUT_OF_MEMORY` y `MEM_ERROR`.
 - [x] **Eliminación real de segmentos (`OP_ELIMINAR_SEGMENTO`):** baja de la tabla y liberación con consolidación de huecos.
 - [x] **Lectura y escritura reales (`OP_LEER_MEMORIA` / `OP_ESCRIBIR_MEMORIA`):** traducción lógica → física por segmentación, validación de Segmentation Fault y reparto de la operación entre los Memory Sticks involucrados (`OP_LEER_FISICO` / `OP_ESCRIBIR_FISICO`).
+- [x] **Contrato real con Memory Stick:** Kernel Memory usa el servidor publicado por cada Memory Stick para operar sobre direcciones físicas locales y recibe confirmación en escrituras.
+- [x] **Contrato CPU-Kernel Memory para sticks:** `OP_LISTA_STICKS` informa `SEGMENT_MAX_SIZE` y luego la lista de Memory Sticks, para que la CPU inicialice su MMU.
+- [x] **Finalización de Proceso:** `OP_FINALIZAR_PROCESO` libera todos los segmentos del PID y reincorpora sus espacios a la lista de huecos.
 - [x] **Espacio libre real:** `OP_MEMORIA_DISPONIBLE` reporta la suma real de los huecos, reemplazando el valor fijo del CP2.
 
 ### Validación Realizada
-- ✅ Tests unitarios de `administracion_memoria`: fusión de huecos al ampliar, asignación correcta de bases con Best Fit, actualización del espacio libre, consolidación al eliminar, detección de `MEM_REQUIERE_COMPACTACION` ante fragmentación externa y rechazo por `SEGMENT_MAX_SIZE`.
+- ✅ Tests unitarios de `administracion_memoria`: fusión de huecos al ampliar, asignación correcta de bases con Best Fit y Worst Fit, actualización del espacio libre, consolidación al eliminar, detección de `MEM_REQUIERE_COMPACTACION` ante fragmentación externa y `MEM_OUT_OF_MEMORY`.
+- ✅ Tests unitarios de finalización/liberación de segmentos por PID.
+- ✅ Test de lectura/escritura real cruzando dos Memory Sticks mediante servidores fake por socket (`OP_ESCRIBIR_FISICO` / `OP_LEER_FISICO`).
 - ✅ Compilación limpia del módulo completo con `-Wall` sin warnings.
 
 ### Pendiente (Entregas Finales)
