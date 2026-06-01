@@ -35,7 +35,7 @@
 - [x] MMU: verificación SEG_FAULT
 - [ ] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
 - [ ] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
-- [ ] Split multi-stick: dividir operaciones que abarquen más de un Memory Stick
+- [x] Split multi-stick: dividir operaciones que abarquen más de un Memory Stick
 - [ ] Hot-plug de Memory Sticks: detectar y conectar nuevos sticks sin reiniciar
 - [ ] Log de lectura/escritura física
 
@@ -77,3 +77,4 @@
 | 2026-05-27 | MMU: fórmulas de traducción (`mmu_translate`) | D-20: `segment_max_size` obtenido de `OP_LISTA_STICKS`; `mmu.h/c` implementa `num_segmento = dir_logica / segment_max_size`, `desplazamiento = dir_logica % segment_max_size`. |
 | 2026-05-27 | Test suite Check 2 (31 tests en `test_pipeline.c`) | Decode (18 opcodes + vacío + inválido), registros (11 regs + truncación 1B + D-17 pc_modificado), execute locales (SET/SUM/SUB/JNZ/NOOP), syscalls (MUTEX_CREATE/SLEEP/EXIT/INIT_PROC params erróneos/STDOUT+STDIN), fetch, obtener_contexto, check_interrupt (match/descarte/sin datos), serialización actualizar_contexto, pipeline integrado (lineal + JNZ loop + syscall PC pre-incrementado). |
 | 2026-05-27 | MMU: verificación SEG_FAULT (D-21) | `mmu_buscar_segmento`, `mmu_hay_segfault`, `mmu_notificar_segfault`, `mmu_validar_acceso` en `mmu.h/c`. `enviar_proceso_finalizado_segfault` en `memoria_contexto.h/c`. Usa `OP_PROCESO_FINALIZADO` + `FIN_SEG_FAULT`. PC no se incrementa ante fault. |
+| 2026-06-01 | Split multi-stick (D-06) | `mmu_obtener_direccion_fisica`, `mmu_leer_fisico`, `mmu_escribir_fisico` en `mmu.h/c`. Helpers internos: `buscar_stick_por_direccion`, `leer_de_stick` (OP_LEER_FISICO), `escribir_en_stick` (OP_ESCRIBIR_FISICO). Algoritmo iterativo: para cada sub-rango calcula stick + dir_local + bytes disponibles y emite petición individual. |

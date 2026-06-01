@@ -239,3 +239,21 @@
 - **Justificación**: El helper `handshake_enviar` de utils solo admite `t_modulo`. No se modifica utils en este checkpoint para no romper otros módulos.
 - **Impacto**: `conexiones.c`, Kernel Scheduler, Kernel Memory.
 - **Estado**: Activa (Checkpoint 1). El registro con `cpu_id` se implementará en Check 2 como mensaje post-handshake separado (`OP_REGISTRO_CPU`), sin modificar `handshake_enviar` de utils. Esto no bloquea el bucle de dispatch: la CPU puede quedar esperando `OP_DISPATCH` en `fd_scheduler` sin haber enviado el `cpu_id` todavía.
+
+---
+
+### D-06 — Lógica de split de operaciones entre múltiples Memory Sticks
+- **Fecha**: 01-06-2026
+- **Decisión**:
+  - **Algoritmo de split**: dado un par `(dir_fisica_global, tamanio)`, la CPU itera mientras queden bytes por procesar: (1) busca en `lista_sticks` el stick cuyo rango `[base_global, base_global + tamanio_stick)` contiene `dir_actual`; (2) calcula `dir_local = dir_actual - stick->base_global`; (3) calcula `bytes_en_stick = min(bytes_restantes, stick->tamanio - dir_local)`; (4) emite una sub-petición `OP_LEER_FISICO` o `OP_ESCRIBIR_FISICO` al stick con `(dir_local, bytes_en_stick)`; (5) avanza `dir_actual += bytes_en_stick`, decrementa `bytes_restantes`. El loop termina cuando `bytes_restantes == 0`.
+  - **Protocolo CPU ↔ Memory Stick**:
+    - `OP_LEER_FISICO` (60) — request: `{uint32_t dir_local, uint32_t tamanio}`. Response: mismo opcode, payload de `tamanio` bytes leídos.
+    - `OP_ESCRIBIR_FISICO` (61) — request: `{uint32_t dir_local, uint32_t tamanio, tamanio bytes de datos}`. Response: mismo opcode, payload vacío (confirmación).
+  - **Interfaz pública**: `mmu_leer_fisico(dir_fisica_global, tamanio, datos_out)` y `mmu_escribir_fisico(dir_fisica_global, tamanio, datos)` encapsulan el split y presentan la operación como una lectura/escritura única al caller.
+  - **`mmu_obtener_direccion_fisica`**: función que orquesta traducción lógica→física + validación SEG_FAULT en un solo paso, devolviendo la dirección física global `base_segmento + desplazamiento`. Reutiliza `mmu_translate`, `mmu_buscar_segmento` y `mmu_hay_segfault` internamente. Si hay SEG_FAULT, llama a `mmu_notificar_segfault` y retorna `false`.
+  - **Orden de sub-peticiones**: secuencial, stick por stick, en orden ascendente de dirección física. No hay paralelismo entre sticks (un solo hilo de ejecución por CPU).
+  - **Stick no encontrado**: si `buscar_stick_por_direccion` no encuentra un stick para `dir_actual`, se logea `log_error` y la función retorna `false`. El caller (executor de MOV_IN/MOV_OUT/COPY_MEM) decide cómo manejar el error (en la práctica, es un error irrecuperable de configuración: las direcciones asignadas por Kernel Memory deberían siempre caer en algún stick conectado).
+  - **Stick desconectado (fd == -1)**: si el fd del stick es -1, se trata como error de comunicación y se retorna `false`.
+- **Justificación**: El SDD §5.1 paso 6 indica que si la operación abarca múltiples sticks, se debe dividir en sub-peticiones. El enunciado §CPU MMU dice que "las direcciones físicas de los Memory Stick arrancan a partir del 0", confirmando que `dir_local` se calcula restando `base_global`. El algoritmo iterativo es la forma más directa de resolver el split y fácilmente verificable en coloquio. Los opcodes `OP_LEER_FISICO` (60) y `OP_ESCRIBIR_FISICO` (61) ya están definidos en `utils/src/conexion.h`. El formato request/response espeja el patrón de otros opcodes del TP (longitud explícita + datos).
+- **Impacto**: `cpu/src/mmu.h`, `cpu/src/mmu.c`. Los ejecutores de `MOV_IN`, `MOV_OUT` y `COPY_MEM` (hitos pendientes) usarán estas funciones como building blocks.
+- **Estado**: Activa

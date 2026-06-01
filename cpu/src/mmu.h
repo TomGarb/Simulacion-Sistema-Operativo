@@ -114,4 +114,72 @@ void mmu_notificar_segfault(uint32_t dir_logica, uint32_t tamanio);
  */
 bool mmu_validar_acceso(uint32_t dir_logica, uint32_t tamanio);
 
+/*
+ * mmu_obtener_direccion_fisica — traduce una dirección lógica a dirección física
+ *                                 global, validando SEG_FAULT en el proceso.
+ *
+ * Orquesta: mmu_translate → mmu_buscar_segmento → mmu_hay_segfault.
+ * Si todo es válido, calcula dir_fisica = segmento->base + desplazamiento.
+ * Si hay SEG_FAULT, llama a mmu_notificar_segfault y retorna false.
+ *
+ * Recibe:
+ *   dir_logica    — dirección lógica a traducir.
+ *   tamanio       — cantidad de bytes del acceso (para validación de límite).
+ *   dir_fisica_out — puntero donde se escribe la dirección física global resultante.
+ *
+ * Retorna: true si la traducción fue exitosa; false si SEG_FAULT (ya notificado).
+ *
+ * Accede a globals: segment_max_size, contexto_actual (tabla_segmentos),
+ *                   pid_actual, pc_modificado, debe_devolver_control.
+ *
+ * DECISIÓN D-06.
+ */
+bool mmu_obtener_direccion_fisica(uint32_t dir_logica, uint32_t tamanio,
+                                  uint32_t *dir_fisica_out);
+
+/*
+ * mmu_leer_fisico — lee `tamanio` bytes desde la dirección física global,
+ *                   dividiendo la petición entre los Memory Sticks que cubre.
+ *
+ * Si la operación abarca más de un stick, se emiten sub-peticiones
+ * secuenciales (OP_LEER_FISICO) a cada stick involucrado y se consolida
+ * el resultado en `datos_out` como una única operación (SDD §5.1 paso 6-7).
+ *
+ * Recibe:
+ *   dir_fisica — dirección física global (base_segmento + desplazamiento).
+ *   tamanio    — cantidad de bytes a leer.
+ *   datos_out  — buffer pre-alocado de al menos `tamanio` bytes.
+ *
+ * Retorna: true si la lectura fue exitosa; false si no se encontró stick
+ *          para alguna dirección o si hubo fallo de comunicación con un stick.
+ *
+ * Efecto: envía OP_LEER_FISICO a cada Memory Stick involucrado y espera
+ *         la respuesta de cada uno secuencialmente.
+ *
+ * DECISIÓN D-06.
+ */
+bool mmu_leer_fisico(uint32_t dir_fisica, uint32_t tamanio, void *datos_out);
+
+/*
+ * mmu_escribir_fisico — escribe `tamanio` bytes en la dirección física global,
+ *                        dividiendo la petición entre los Memory Sticks que cubre.
+ *
+ * Si la operación abarca más de un stick, se emiten sub-peticiones
+ * secuenciales (OP_ESCRIBIR_FISICO) a cada stick involucrado.
+ *
+ * Recibe:
+ *   dir_fisica — dirección física global.
+ *   tamanio    — cantidad de bytes a escribir.
+ *   datos      — buffer con los bytes a escribir (al menos `tamanio` bytes).
+ *
+ * Retorna: true si la escritura fue exitosa; false si no se encontró stick
+ *          o hubo fallo de comunicación.
+ *
+ * Efecto: envía OP_ESCRIBIR_FISICO a cada Memory Stick involucrado y espera
+ *         confirmación de cada uno secuencialmente.
+ *
+ * DECISIÓN D-06.
+ */
+bool mmu_escribir_fisico(uint32_t dir_fisica, uint32_t tamanio, void *datos);
+
 #endif /* MMU_H_ */
