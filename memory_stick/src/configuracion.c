@@ -41,3 +41,4 @@ void liberar_configuracion(void) {
     free(memory_stick_config.IP_KERNEL_MEMORY);
     free(memory_stick_config.PUERTO_KERNEL_MEMORY);
 }
+
