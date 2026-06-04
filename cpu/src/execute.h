@@ -55,11 +55,14 @@ void cpu_log_instruccion_ejecutada(t_instruccion *instr);
  * Ejecutores de instrucciones locales (SDD §4.3.1).
  * Todos llaman a cpu_log_instruccion_ejecutada antes de aplicar su efecto.
  */
-void ejecutar_noop(t_instruccion *instr);
-void ejecutar_set (t_instruccion *instr);
-void ejecutar_sum (t_instruccion *instr);
-void ejecutar_sub (t_instruccion *instr);
-void ejecutar_jnz (t_instruccion *instr);
+void ejecutar_noop    (t_instruccion *instr);
+void ejecutar_set     (t_instruccion *instr);
+void ejecutar_mov_in  (t_instruccion *instr);
+void ejecutar_mov_out (t_instruccion *instr);
+void ejecutar_sum     (t_instruccion *instr);
+void ejecutar_sub     (t_instruccion *instr);
+void ejecutar_jnz     (t_instruccion *instr);
+void ejecutar_copy_mem(t_instruccion *instr);
 
 /* 
  * Ejecutores de syscalls (SDD §4.3.2).

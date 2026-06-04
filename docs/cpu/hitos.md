@@ -33,11 +33,11 @@
 ## Checkpoint 3 — CPU completa + MMU (20/06/2026)
 - [x] MMU: fórmulas de traducción (`num_segmento` y `desplazamiento`)
 - [x] MMU: verificación SEG_FAULT
-- [ ] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
-- [ ] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
+- [x] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
+- [x] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
 - [x] Split multi-stick: dividir operaciones que abarquen más de un Memory Stick
 - [ ] Hot-plug de Memory Sticks: detectar y conectar nuevos sticks sin reiniciar
-- [ ] Log de lectura/escritura física
+- [x] Log de lectura/escritura física
 
 ## Entrega Final
 - [ ] Pruebas distribuidas: múltiples instancias de CPU en distintas VMs
@@ -78,3 +78,7 @@
 | 2026-05-27 | Test suite Check 2 (31 tests en `test_pipeline.c`) | Decode (18 opcodes + vacío + inválido), registros (11 regs + truncación 1B + D-17 pc_modificado), execute locales (SET/SUM/SUB/JNZ/NOOP), syscalls (MUTEX_CREATE/SLEEP/EXIT/INIT_PROC params erróneos/STDOUT+STDIN), fetch, obtener_contexto, check_interrupt (match/descarte/sin datos), serialización actualizar_contexto, pipeline integrado (lineal + JNZ loop + syscall PC pre-incrementado). |
 | 2026-05-27 | MMU: verificación SEG_FAULT (D-21) | `mmu_buscar_segmento`, `mmu_hay_segfault`, `mmu_notificar_segfault`, `mmu_validar_acceso` en `mmu.h/c`. `enviar_proceso_finalizado_segfault` en `memoria_contexto.h/c`. Usa `OP_PROCESO_FINALIZADO` + `FIN_SEG_FAULT`. PC no se incrementa ante fault. |
 | 2026-06-01 | Split multi-stick (D-06) | `mmu_obtener_direccion_fisica`, `mmu_leer_fisico`, `mmu_escribir_fisico` en `mmu.h/c`. Helpers internos: `buscar_stick_por_direccion`, `leer_de_stick` (OP_LEER_FISICO), `escribir_en_stick` (OP_ESCRIBIR_FISICO). Algoritmo iterativo: para cada sub-rango calcula stick + dir_local + bytes disponibles y emite petición individual. |
+| 2026-06-04 | MOV_IN / MOV_OUT: ejecutores completos (D-22) | `ejecutar_mov_in` y `ejecutar_mov_out` en `execute.c`; `registro_tamanio` en `contexto.h/c`; dispatch table actualizada en `decode.c`. Traducción lógica→física via `mmu_obtener_direccion_fisica`, lectura/escritura via `mmu_leer_fisico`/`mmu_escribir_fisico`. Log obligatorio SDD §6 (dirección física + valor) implementado en `LOG_LEVEL_INFO`. |
+| 2026-06-04 | Log de lectura/escritura física (SDD §6) | Formato: `PID: <PID> - Acción: <LEER/ESCRIBIR> - Dirección Física: <DIR> - Valor: <VAL>`. Emitido al final de `ejecutar_mov_in` (LEER) y `ejecutar_mov_out` (ESCRIBIR). |
+| 2026-06-04 | Fix compatibilidad CPU↔Memory Stick (post-pull cb69029) | `leer_de_stick`: valida `resp->buffer->size >= tamanio` antes de leer (MS envía buffer vacío en error). `escribir_en_stick`: lee `uint32_t resultado` del response y verifica `MEM_OK==0` (MS envía `MEM_OK`/`MEM_ERROR` como uint32_t, la CPU no lo leía). |
+| 2026-06-04 | COPY_MEM: ejecutor completo | `ejecutar_copy_mem` en `execute.c`. Lee tamaño del registro parámetro; valida ambas traducciones (SI→origen, DI→destino) antes de I/O; lee `tamanio` bytes de origen y escribe en destino via `mmu_leer_fisico`/`mmu_escribir_fisico`. Emite logs LEER + ESCRIBIR (SDD §6). Buffer heap-allocated y liberado. Dispatch table actualizada. |

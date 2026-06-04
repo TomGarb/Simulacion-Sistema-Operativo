@@ -2,6 +2,7 @@
 #include "contexto.h"
 #include "globals.h"
 #include "memoria_contexto.h"
+#include "mmu.h"
 
 #include <commons/string.h>
 #include <conexion.h>
@@ -149,6 +150,204 @@ void ejecutar_jnz(t_instruccion *instr){
         contexto_actual->pc = instruccion;
         pc_modificado       = true;
     }
+}
+
+/*
+ * MOV_IN (Registro Datos) — Lee el valor de memoria en la dirección lógica
+ *                           contenida en SI y lo almacena en el Registro Datos.
+ *                           Tamaño de la operación: ancho del registro destino.
+ *                           Requiere MMU (traducción lógica→física + SEG_FAULT).
+ *
+ * SDD §4.3.1, Enunciado §CPU Execute.
+ */
+void ejecutar_mov_in(t_instruccion *instr)
+{
+    cpu_log_instruccion_ejecutada(instr);
+    if (instr->cantidad_parametros < 1)
+    {
+        log_error(logger, "MOV_IN requiere 1 parámetro (recibidos: %u)",
+                  instr->cantidad_parametros);
+        return;
+    }
+
+    const char *reg = instr->parametros[0];
+
+    uint32_t tamanio = registro_tamanio(reg);
+    if (tamanio == 0)
+    {
+        log_error(logger, "MOV_IN: registro desconocido \"%s\"", reg);
+        return;
+    }
+
+    uint32_t dir_logica = contexto_actual->si;
+
+    uint32_t dir_fisica = 0;
+    if (!mmu_obtener_direccion_fisica(dir_logica, tamanio, &dir_fisica))
+    {
+        return;
+    }
+
+    uint32_t valor = 0;
+    if (!mmu_leer_fisico(dir_fisica, tamanio, &valor))
+    {
+        log_error(logger, "MOV_IN: fallo al leer %u bytes desde dir_fisica %u",
+                  tamanio, dir_fisica);
+        return;
+    }
+
+    registro_escribir(contexto_actual, reg, valor);
+
+    log_info(logger,
+             "PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",
+             pid_actual, dir_fisica, valor);
+}
+
+/*
+ * MOV_OUT (Registro Datos) — Escribe el valor del Registro Datos en la dirección
+ *                            física obtenida a partir de la dirección lógica
+ *                            almacenada en DI.
+ *                            Tamaño de la operación: ancho del registro origen.
+ *                            Requiere MMU (traducción lógica→física + SEG_FAULT).
+ *
+ * SDD §4.3.1, Enunciado §CPU Execute.
+ */
+void ejecutar_mov_out(t_instruccion *instr)
+{
+    cpu_log_instruccion_ejecutada(instr);
+    if (instr->cantidad_parametros < 1)
+    {
+        log_error(logger, "MOV_OUT requiere 1 parámetro (recibidos: %u)",
+                  instr->cantidad_parametros);
+        return;
+    }
+
+    const char *reg = instr->parametros[0];
+
+    uint32_t tamanio = registro_tamanio(reg);
+    if (tamanio == 0)
+    {
+        log_error(logger, "MOV_OUT: registro desconocido \"%s\"", reg);
+        return;
+    }
+
+    uint32_t valor = 0;
+    if (!registro_leer(contexto_actual, reg, &valor))
+    {
+        log_error(logger, "MOV_OUT: registro desconocido \"%s\"", reg);
+        return;
+    }
+
+    uint32_t dir_logica = contexto_actual->di;
+
+    uint32_t dir_fisica = 0;
+    if (!mmu_obtener_direccion_fisica(dir_logica, tamanio, &dir_fisica))
+    {
+        return;
+    }
+
+    if (!mmu_escribir_fisico(dir_fisica, tamanio, &valor))
+    {
+        log_error(logger, "MOV_OUT: fallo al escribir %u bytes en dir_fisica %u",
+                  tamanio, dir_fisica);
+        return;
+    }
+
+    log_info(logger,
+             "PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",
+             pid_actual, dir_fisica, valor);
+}
+
+/*
+ * COPY_MEM (Registro Tamaño) — Copia la cantidad de bytes indicada por el valor
+ *                               del Registro Tamaño desde la dirección lógica en
+ *                               SI hacia la dirección lógica en DI.
+ *                               Requiere MMU para ambas traducciones.
+ *
+ * Pasos:
+ *   1. Leer tamaño desde el registro indicado.
+ *   2. Validar ambas direcciones (SI → origen, DI → destino) con SEG_FAULT.
+ *   3. Leer `tamanio` bytes desde la dirección física de origen.
+ *   4. Escribir `tamanio` bytes en la dirección física de destino.
+ *   5. Emitir logs obligatorios de LEER y ESCRIBIR (SDD §6).
+ *
+ * SDD §4.3.1, Enunciado §CPU Execute.
+ */
+void ejecutar_copy_mem(t_instruccion *instr)
+{
+    cpu_log_instruccion_ejecutada(instr);
+    if (instr->cantidad_parametros < 1)
+    {
+        log_error(logger, "COPY_MEM requiere 1 parámetro (recibidos: %u)",
+                  instr->cantidad_parametros);
+        return;
+    }
+
+    const char *reg_tamanio = instr->parametros[0];
+
+    uint32_t tamanio = 0;
+    if (!registro_leer(contexto_actual, reg_tamanio, &tamanio))
+    {
+        log_error(logger, "COPY_MEM: registro desconocido \"%s\"", reg_tamanio);
+        return;
+    }
+
+    if (tamanio == 0)
+    {
+        log_debug(logger, "COPY_MEM: tamaño 0 — no-op");
+        return;
+    }
+
+    uint32_t dir_logica_origen  = contexto_actual->si;
+    uint32_t dir_logica_destino = contexto_actual->di;
+
+    uint32_t dir_fisica_origen = 0;
+    if (!mmu_obtener_direccion_fisica(dir_logica_origen, tamanio, &dir_fisica_origen))
+    {
+        return;
+    }
+
+    uint32_t dir_fisica_destino = 0;
+    if (!mmu_obtener_direccion_fisica(dir_logica_destino, tamanio, &dir_fisica_destino))
+    {
+        return;
+    }
+
+    void *buffer_datos = malloc(tamanio);
+    if (buffer_datos == NULL)
+    {
+        log_error(logger, "COPY_MEM: no se pudo asignar %u bytes de buffer", tamanio);
+        return;
+    }
+
+    if (!mmu_leer_fisico(dir_fisica_origen, tamanio, buffer_datos))
+    {
+        log_error(logger, "COPY_MEM: fallo al leer %u bytes desde dir_fisica %u",
+                  tamanio, dir_fisica_origen);
+        free(buffer_datos);
+        return;
+    }
+
+    uint32_t valor_log = 0;
+    memcpy(&valor_log, buffer_datos,
+           (tamanio < sizeof(uint32_t)) ? tamanio : sizeof(uint32_t));
+
+    log_info(logger,
+             "PID: %u - Acción: LEER - Dirección Física: %u - Valor: %u",
+             pid_actual, dir_fisica_origen, valor_log);
+
+    if (!mmu_escribir_fisico(dir_fisica_destino, tamanio, buffer_datos))
+    {
+        log_error(logger, "COPY_MEM: fallo al escribir %u bytes en dir_fisica %u",
+                  tamanio, dir_fisica_destino);
+        free(buffer_datos);
+        return;
+    }
+
+    log_info(logger,
+             "PID: %u - Acción: ESCRIBIR - Dirección Física: %u - Valor: %u",
+             pid_actual, dir_fisica_destino, valor_log);
+
+    free(buffer_datos);
 }
 
 /* 

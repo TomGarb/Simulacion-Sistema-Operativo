@@ -132,3 +132,11 @@ bool registro_escribir(t_cpu_context *ctx, const char *nombre, uint32_t valor){
     }
     return true;
 }
+
+uint32_t registro_tamanio(const char *nombre){
+    const t_registro_info *info = buscar_registro(nombre);
+    if (info == NULL){
+        return 0;
+    }
+    return (uint32_t) info->tamanio;
+}

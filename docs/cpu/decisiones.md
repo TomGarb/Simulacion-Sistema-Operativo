@@ -257,3 +257,12 @@
 - **Justificación**: El SDD §5.1 paso 6 indica que si la operación abarca múltiples sticks, se debe dividir en sub-peticiones. El enunciado §CPU MMU dice que "las direcciones físicas de los Memory Stick arrancan a partir del 0", confirmando que `dir_local` se calcula restando `base_global`. El algoritmo iterativo es la forma más directa de resolver el split y fácilmente verificable en coloquio. Los opcodes `OP_LEER_FISICO` (60) y `OP_ESCRIBIR_FISICO` (61) ya están definidos en `utils/src/conexion.h`. El formato request/response espeja el patrón de otros opcodes del TP (longitud explícita + datos).
 - **Impacto**: `cpu/src/mmu.h`, `cpu/src/mmu.c`. Los ejecutores de `MOV_IN`, `MOV_OUT` y `COPY_MEM` (hitos pendientes) usarán estas funciones como building blocks.
 - **Estado**: Activa
+
+---
+
+### D-22 — Tamaño de operación en MOV_IN y MOV_OUT
+- **Fecha**: 04-06-2026
+- **Decisión**: MOV_IN y MOV_OUT operan con un tamaño igual al ancho del registro indicado como parámetro: 1 byte para AX/BX/CX/DX, 4 bytes para EAX/EBX/ECX/EDX/SI/DI/PC. Se expone `registro_tamanio(nombre)` en `contexto.h/c` (extensión de D-09) para que los ejecutores no dupliquen la lógica de mapeo nombre→tamaño. MOV_IN lee desde la dirección lógica en SI; MOV_OUT escribe en la dirección lógica en DI. En ambos casos la operación es atómica desde el punto de vista del caller: el split multi-stick (D-06) es transparente. El valor leído/escrito se logea como entero decimal sin signo (`%u`) en el log obligatorio del SDD §6.
+- **Justificación**: El enunciado dice "Lee el valor de memoria [...] y lo almacena en el Registro Datos" — el tamaño natural de la operación es el del registro destino/origen. La alternativa (siempre operar a 4 bytes) dejaría basura en registros de 1 byte o leería/escribiría de más. `registro_tamanio` centraliza la resolución evitando hardcodear tamaños en cada ejecutor.
+- **Impacto**: `cpu/src/contexto.h/c`, `cpu/src/execute.h/c`, `cpu/src/decode.c` (dispatch table).
+- **Estado**: Activa

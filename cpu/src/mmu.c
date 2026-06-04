@@ -212,6 +212,16 @@ leer_de_stick(t_stick_info *stick, uint32_t dir_local,
         return false;
     }
 
+    if (resp->buffer->size < tamanio)
+    {
+        log_error(logger,
+                  "Memory Stick %u devolvió %u bytes (esperados %u) — "
+                  "posible error de lectura en el stick",
+                  stick->stick_id, resp->buffer->size, tamanio);
+        paquete_destruir(resp);
+        return false;
+    }
+
     buffer_leer(resp->buffer, datos_out, tamanio);
     paquete_destruir(resp);
 
@@ -271,7 +281,26 @@ escribir_en_stick(t_stick_info *stick, uint32_t dir_local,
         return false;
     }
 
+    /* El Memory Stick envía un uint32_t con el resultado (t_resultado_memoria):
+     * MEM_OK = 0 indica éxito; cualquier otro valor indica error.
+     * No incluimos estructuras.h por conflicto con t_segmento (D-18). */
+    uint32_t resultado = 0;
+    if (resp->buffer->size >= sizeof(uint32_t))
+    {
+        resultado = buffer_leer_uint32(resp->buffer);
+    }
+
     paquete_destruir(resp);
+
+    if (resultado != 0)
+    {
+        log_error(logger,
+                  "Memory Stick %u rechazó OP_ESCRIBIR_FISICO "
+                  "(dir_local=%u, tam=%u, resultado=%u)",
+                  stick->stick_id, dir_local, tamanio, resultado);
+        return false;
+    }
+
     return true;
 }
 
