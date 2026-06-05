@@ -49,6 +49,9 @@ typedef enum {
     /* Kernel Memory <-> SWAP */
     OP_ESCRIBIR_BLOQUE = 70,
     OP_LEER_BLOQUE     = 71,
+    OP_LEER_BLOQUE_OK  = 72,   
+    OP_ESCRIBIR_BLOQUE_OK = 73,
+
 
     /* Kernel Scheduler <-> IO */
     OP_EJECUTAR_IO   = 80,
