@@ -26,7 +26,7 @@ void atender_kernel_memory(void) {
                 uint32_t num_bloque = buffer_leer_uint32(paquete->buffer);
 
                 // 2. Log obligatorio EXACTO
-                llog_info(logger, "## Lectura del bloque: %u", num_bloque);
+                log_info(logger, "## Lectura del bloque: %u", num_bloque);
 
                 // 3. Calcular el offset donde leer
                 off_t offset = (off_t)num_bloque * block_size;
