@@ -45,6 +45,8 @@ typedef enum {
     /* CPU <-> Memory Stick */
     OP_LEER_FISICO     = 60,
     OP_ESCRIBIR_FISICO = 61,
+    OP_LEER_FISICO_OK     = 62,
+    OP_ESCRIBIR_FISICO_OK = 63,
 
     /* Kernel Memory <-> SWAP */
     OP_ESCRIBIR_BLOQUE = 70,

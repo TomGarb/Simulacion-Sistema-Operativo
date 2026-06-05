@@ -97,7 +97,8 @@ static void* atender_cpu(void* arg) {
                     if (tamanio == 0) {
                         log_warning(logger, "OP_LEER_FISICO solicitado con tamaño 0");
                         t_buffer *buffer_respuesta = buffer_crear(0);
-                        t_paquete *respuesta = paquete_crear(OP_LEER_FISICO, buffer_respuesta);
+                        // <-- CAMBIADO ACA: OP_LEER_FISICO_OK
+                        t_paquete *respuesta = paquete_crear(OP_LEER_FISICO_OK, buffer_respuesta);
                         enviar_paquete(respuesta, socket_cliente);
                         paquete_destruir(respuesta);
                         paquete_destruir(paquete);
@@ -110,7 +111,8 @@ static void* atender_cpu(void* arg) {
                                   "tamaño total %u", direccion, tamanio, tamanio_memoria);
                         /* Enviar buffer vacío para indicar error */
                         t_buffer *buffer_respuesta = buffer_crear(0);
-                        t_paquete *respuesta = paquete_crear(OP_LEER_FISICO, buffer_respuesta);
+                        // <-- CAMBIADO ACA: OP_LEER_FISICO_OK
+                        t_paquete *respuesta = paquete_crear(OP_LEER_FISICO_OK, buffer_respuesta);
                         enviar_paquete(respuesta, socket_cliente);
                         paquete_destruir(respuesta);
                         paquete_destruir(paquete);
@@ -126,7 +128,8 @@ static void* atender_cpu(void* arg) {
                                    (char*)memoria_simulada + direccion, 
                                    tamanio);
 
-                    t_paquete *respuesta = paquete_crear(OP_LEER_FISICO, buffer_respuesta);
+                    // <-- CAMBIADO ACA: OP_LEER_FISICO_OK
+                    t_paquete *respuesta = paquete_crear(OP_LEER_FISICO_OK, buffer_respuesta);
                     enviar_paquete(respuesta, socket_cliente);
                     paquete_destruir(respuesta);
 
@@ -146,7 +149,8 @@ static void* atender_cpu(void* arg) {
                         log_warning(logger, "OP_ESCRIBIR_FISICO solicitado con tamaño 0");
                         t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
                         buffer_agregar_uint32(buffer_respuesta, MEM_ERROR);
-                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
+                        // <-- CAMBIADO ACA: OP_ESCRIBIR_FISICO_OK
+                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO_OK, buffer_respuesta);
                         enviar_paquete(respuesta, socket_cliente);
                         paquete_destruir(respuesta);
                         paquete_destruir(paquete);
@@ -159,7 +163,8 @@ static void* atender_cpu(void* arg) {
                         log_error(logger, "No se pudo asignar memoria para %u bytes", tamanio);
                         t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
                         buffer_agregar_uint32(buffer_respuesta, MEM_ERROR);
-                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
+                        // <-- CAMBIADO ACA: OP_ESCRIBIR_FISICO_OK
+                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO_OK, buffer_respuesta);
                         enviar_paquete(respuesta, socket_cliente);
                         paquete_destruir(respuesta);
                         paquete_destruir(paquete);
@@ -175,7 +180,8 @@ static void* atender_cpu(void* arg) {
                                   "tamaño total %u", direccion, tamanio, tamanio_memoria);
                         t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
                         buffer_agregar_uint32(buffer_respuesta, MEM_ERROR);
-                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
+                        // <-- CAMBIADO ACA: OP_ESCRIBIR_FISICO_OK
+                        t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO_OK, buffer_respuesta);
                         enviar_paquete(respuesta, socket_cliente);
                         paquete_destruir(respuesta);
                         free(datos);
@@ -193,7 +199,8 @@ static void* atender_cpu(void* arg) {
                     /* Enviar confirmación de escritura exitosa */
                     t_buffer *buffer_respuesta = buffer_crear(sizeof(uint32_t));
                     buffer_agregar_uint32(buffer_respuesta, MEM_OK);
-                    t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO, buffer_respuesta);
+                    // <-- CAMBIADO ACA: OP_ESCRIBIR_FISICO_OK
+                    t_paquete *respuesta = paquete_crear(OP_ESCRIBIR_FISICO_OK, buffer_respuesta);
                     enviar_paquete(respuesta, socket_cliente);
                     paquete_destruir(respuesta);
 
