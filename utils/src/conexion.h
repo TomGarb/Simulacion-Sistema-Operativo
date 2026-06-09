@@ -41,6 +41,7 @@ typedef enum {
     OP_OBTENER_INSTRUCCION = 52,
     OP_OBTENER_STICKS      = 53,
     OP_LISTA_STICKS        = 54,
+    OP_NUEVO_STICK         = 55,
 
     /* CPU <-> Memory Stick */
     OP_LEER_FISICO     = 60,

@@ -13,6 +13,7 @@ int            fd_memory             = -1;
 t_list        *lista_sticks          = NULL;
 
 uint32_t       segment_max_size      = 0;
+uint32_t       espacio_fisico_total  = 0;
 
 t_cpu_context *contexto_actual       = NULL;
 uint32_t       pid_actual            = 0;

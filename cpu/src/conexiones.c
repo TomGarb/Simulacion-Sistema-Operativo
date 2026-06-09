@@ -146,5 +146,84 @@ void conectar_sticks(void){
 
     paquete_destruir(resp);
 
-    log_debug(logger, "Memory Sticks conectados al arranque: %d", list_size(lista_sticks));
+    espacio_fisico_total = base_global;
+
+    log_debug(logger, "Memory Sticks conectados al arranque: %d (espacio físico total: %u bytes)",
+              list_size(lista_sticks), espacio_fisico_total);
+}
+
+/* DECISIÓN D-03: hot-plug de Memory Sticks. */
+
+void procesar_nuevo_stick(t_paquete *paquete){
+    uint32_t stick_id = buffer_leer_uint32(paquete->buffer);
+    uint32_t tamanio  = buffer_leer_uint32(paquete->buffer);
+    uint32_t len_ip, len_puerto;
+    char    *ip     = buffer_leer_string(paquete->buffer, &len_ip);
+    char    *puerto = buffer_leer_string(paquete->buffer, &len_puerto);
+
+    uint32_t base_global = espacio_fisico_total;
+
+    log_debug(logger,
+              "OP_NUEVO_STICK recibido — stick_id=%u, tamaño=%u, ip=%s, puerto=%s, base_global=%u",
+              stick_id, tamanio, ip, puerto, base_global);
+
+    int fd_stick = conectar_a_servidor(ip, puerto);
+    if (fd_stick == -1){
+        log_error(logger,
+                  "Hot-plug: no se pudo conectar al Memory Stick %u en %s:%s — omitido",
+                  stick_id, ip, puerto);
+        free(ip);
+        free(puerto);
+        espacio_fisico_total += tamanio;
+        return;
+    }
+
+    if (handshake_enviar(fd_stick, MODULO_CPU) == -1){
+        log_error(logger,
+                  "Hot-plug: handshake con Memory Stick %u en %s:%s fallido — omitido",
+                  stick_id, ip, puerto);
+        close(fd_stick);
+        free(ip);
+        free(puerto);
+        espacio_fisico_total += tamanio;
+        return;
+    }
+
+    t_buffer *id_buf = buffer_crear(sizeof(uint32_t) + strlen(cpu_id));
+    buffer_agregar_string(id_buf, strlen(cpu_id), cpu_id);
+    t_paquete *id_paq = paquete_crear(OP_IDENTIFICACION, id_buf);
+    enviar_paquete(id_paq, fd_stick);
+    paquete_destruir(id_paq);
+
+    t_stick_info *stick = malloc(sizeof(t_stick_info));
+    stick->stick_id     = stick_id;
+    stick->tamanio      = tamanio;
+    stick->base_global  = base_global;
+    stick->fd           = fd_stick;
+    stick->ip           = ip;
+    stick->puerto       = puerto;
+    list_add(lista_sticks, stick);
+
+    espacio_fisico_total += tamanio;
+
+    log_info(logger,
+             "## Conectado a Memory Stick %u (hot-plug, base: %u, tamaño: %u bytes)",
+             stick_id, base_global, tamanio);
+}
+
+t_paquete *recibir_paquete_memory(void){
+    while (1){
+        t_paquete *paq = recibir_paquete(fd_memory);
+        if (paq == NULL){
+            return NULL;
+        }
+
+        if (paq->codigo_operacion == OP_NUEVO_STICK){
+            procesar_nuevo_stick(paq);
+            paquete_destruir(paq);
+            continue;
+        }
+
+        return paq;
+    }
 }

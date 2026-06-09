@@ -1,6 +1,8 @@
 #ifndef CONEXIONES_H_
 #define CONEXIONES_H_
 
+#include <conexion.h>
+
 /*
  * conectar_scheduler — establece la conexión TCP al Kernel Scheduler y
  *                      ejecuta el handshake de identificación.
@@ -37,5 +39,30 @@ void conectar_memory(void);
  *                   DECISIÓN D-11: Activa.
  */
 void conectar_sticks(void);
+
+/*
+ * recibir_paquete_memory — wrapper sobre recibir_paquete(fd_memory) que maneja
+ *                          transparentemente notificaciones OP_NUEVO_STICK (D-03).
+ *
+ * Lee paquetes de fd_memory en un loop: si el opcode es OP_NUEVO_STICK, lo
+ * procesa (conecta al nuevo stick, actualiza lista_sticks y espacio_fisico_total)
+ * y lee de nuevo. Cualquier otro opcode se retorna al caller sin modificar.
+ *
+ * Retorna: t_paquete* con la respuesta esperada, o NULL si fd_memory se cerró.
+ */
+t_paquete *recibir_paquete_memory(void);
+
+/*
+ * procesar_nuevo_stick — maneja una notificación OP_NUEVO_STICK del Kernel Memory.
+ *
+ * Deserializa {stick_id, tamanio, ip, puerto}, calcula base_global a partir de
+ * espacio_fisico_total, intenta conectar al stick y agrega a lista_sticks.
+ * Siempre incrementa espacio_fisico_total (aun si la conexión falla) para
+ * preservar la coherencia del espacio de direcciones físico.
+ *
+ * Recibe: paquete — paquete con opcode OP_NUEVO_STICK (no se destruye; el caller
+ *                    es responsable de liberarlo).
+ */
+void procesar_nuevo_stick(t_paquete *paquete);
 
 #endif /* CONEXIONES_H_ */

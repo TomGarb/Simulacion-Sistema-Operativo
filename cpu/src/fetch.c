@@ -1,5 +1,6 @@
 #include "fetch.h"
 #include "globals.h"
+#include "conexiones.h"
 
 #include <conexion.h>
 #include <stdlib.h>
@@ -20,7 +21,7 @@ char * fetch_instruccion(uint32_t pid, uint32_t pc){
     enviar_paquete(req, fd_memory);
     paquete_destruir(req);
 
-    t_paquete *resp = recibir_paquete(fd_memory);
+    t_paquete *resp = recibir_paquete_memory();
     if (resp == NULL){
         log_error(logger, "Kernel Memory no respondió al Fetch (PID %u, PC %u) — abortando", pid, pc);
         exit(EXIT_FAILURE);

@@ -6,6 +6,7 @@
  */
 
 #include "../src/configuracion.h"
+#include "../src/conexiones.h"
 #include "../src/contexto.h"
 #include "../src/decode.h"
 #include "../src/execute.h"
@@ -13,6 +14,7 @@
 #include "../src/globals.h"
 #include "../src/interrupt.h"
 #include "../src/memoria_contexto.h"
+#include "../src/mmu.h"
 
 #include <conexion.h>
 #include <assert.h>
@@ -1875,6 +1877,1116 @@ static int test_execute_stdout_stdin_resuelven_registros_en_payload(void){
     return 0;
 }
 
+/* ===================================================================
+ *  CP3 — MMU: fórmulas de traducción (D-20, SDD §5)
+ * =================================================================== */
+
+/*
+ * test_mmu_translate_basico — verifica num_segmento y desplazamiento según
+ *   la fórmula ESPECIFICADA:
+ *     num_seg = floor(dir_logica / SEGMENT_MAX_SIZE)
+ *     desp    = dir_logica % SEGMENT_MAX_SIZE
+ *   con segment_max_size = 256.
+ */
+static int test_mmu_translate_basico(void){
+    uint32_t saved = segment_max_size;
+    segment_max_size = 256;
+    int err = 0;
+
+    struct {
+        uint32_t dir;
+        uint32_t exp_seg;
+        uint32_t exp_desp;
+    } casos[] = {
+        {   0, 0,   0 },
+        { 255, 0, 255 },
+        { 256, 1,   0 },
+        { 300, 1,  44 },
+        { 511, 1, 255 },
+        { 512, 2,   0 },
+    };
+    uint32_t n = sizeof(casos) / sizeof(casos[0]);
+
+    for (uint32_t i = 0; i < n; i++){
+        t_dir_logica_traducida r;
+        if (!mmu_translate(casos[i].dir, &r)){
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                     "mmu_translate(%u): retornó false inesperadamente",
+                     casos[i].dir);
+            fail(buf);
+            err = 1;
+            continue;
+        }
+        if (r.num_segmento != casos[i].exp_seg
+            || r.desplazamiento != casos[i].exp_desp){
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                     "mmu_translate(%u): seg=%u (esp %u), desp=%u (esp %u)",
+                     casos[i].dir,
+                     r.num_segmento, casos[i].exp_seg,
+                     r.desplazamiento, casos[i].exp_desp);
+            fail(buf);
+            err = 1;
+        }
+    }
+
+    segment_max_size = saved;
+    return err;
+}
+
+/*
+ * test_mmu_translate_seg_max_size_cero — segment_max_size=0 debe retornar false
+ *   (división por cero indefinida; la CPU lo detecta al arranque).
+ */
+static int test_mmu_translate_seg_max_size_cero(void){
+    uint32_t saved = segment_max_size;
+    segment_max_size = 0;
+
+    t_dir_logica_traducida r;
+    bool resultado = mmu_translate(100, &r);
+
+    segment_max_size = saved;
+
+    if (resultado){
+        fail("mmu_translate con segment_max_size=0 debería retornar false");
+        return 1;
+    }
+    return 0;
+}
+
+/* ===================================================================
+ *  CP3 — MMU: mmu_buscar_segmento y mmu_hay_segfault (funciones puras)
+ * =================================================================== */
+
+static int test_mmu_buscar_segmento(void){
+    t_list *tabla = list_create();
+    t_segmento *s0 = malloc(sizeof(t_segmento));
+    s0->id = 0; s0->base = 0;   s0->limite = 64;
+    t_segmento *s1 = malloc(sizeof(t_segmento));
+    s1->id = 3; s1->base = 128; s1->limite = 128;
+    list_add(tabla, s0);
+    list_add(tabla, s1);
+
+    int err = 0;
+
+    /* Caso normal: id=0 existe */
+    t_segmento *enc = mmu_buscar_segmento(0, tabla);
+    if (enc == NULL || enc->base != 0 || enc->limite != 64){
+        fail("mmu_buscar_segmento: segmento id=0 no encontrado correctamente");
+        err = 1;
+    }
+
+    /* Caso normal: id=3 existe */
+    enc = mmu_buscar_segmento(3, tabla);
+    if (enc == NULL || enc->base != 128 || enc->limite != 128){
+        fail("mmu_buscar_segmento: segmento id=3 no encontrado correctamente");
+        err = 1;
+    }
+
+    /* Caso: id=99 no existe → NULL */
+    enc = mmu_buscar_segmento(99, tabla);
+    if (enc != NULL){
+        fail("mmu_buscar_segmento: id=99 inexistente debería retornar NULL");
+        err = 1;
+    }
+
+    list_destroy_and_destroy_elements(tabla, free);
+    return err;
+}
+
+static int test_mmu_hay_segfault(void){
+    t_segmento seg = { .id = 0, .base = 0, .limite = 256 };
+    int err = 0;
+
+    /* desp=0, tam=1: 1 <= 256 → no fault */
+    if (mmu_hay_segfault(0, 1, &seg)){
+        fail("hay_segfault(0,1,lim=256): debería ser false");
+        err = 1;
+    }
+    /* desp=252, tam=4: 256 == 256 → límite exacto, no fault */
+    if (mmu_hay_segfault(252, 4, &seg)){
+        fail("hay_segfault(252,4,lim=256): límite exacto debería ser false");
+        err = 1;
+    }
+    /* desp=253, tam=4: 257 > 256 → fault */
+    if (!mmu_hay_segfault(253, 4, &seg)){
+        fail("hay_segfault(253,4,lim=256): debería ser true");
+        err = 1;
+    }
+    /* desp=0, tam=257: 257 > 256 → fault */
+    if (!mmu_hay_segfault(0, 257, &seg)){
+        fail("hay_segfault(0,257,lim=256): debería ser true");
+        err = 1;
+    }
+
+    return err;
+}
+
+/* ===================================================================
+ *  CP3 — mmu_validar_acceso y mmu_obtener_direccion_fisica
+ *        (necesitan sockets para drenar notificaciones de SEG_FAULT)
+ * =================================================================== */
+
+static int test_mmu_validar_acceso_segmento_inexistente(void){
+    int sched[2], mem[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sched) != 0
+        || socketpair(AF_UNIX, SOCK_STREAM, 0, mem) != 0){
+        perror("socketpair");
+        return 1;
+    }
+    fd_scheduler = sched[0];
+    fd_memory    = mem[0];
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    contexto_actual       = ctx;
+    pid_actual            = 300;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    /* dir_logica=256 → segmento=1, no existe en tabla → SEG_FAULT */
+    bool r = mmu_validar_acceso(256, 4);
+
+    int err = 0;
+    if (r){
+        fail("validar_acceso segmento inexistente: debería retornar false");
+        err = 1;
+    }
+    if (!debe_devolver_control){
+        fail("validar_acceso SEG_FAULT: debe_devolver_control debería ser true");
+        err = 1;
+    }
+    if (!pc_modificado){
+        fail("validar_acceso SEG_FAULT: pc_modificado debería ser true");
+        err = 1;
+    }
+
+    /* Drenar OP_ACTUALIZAR_CONTEXTO (→ mem) y OP_PROCESO_FINALIZADO (→ sched) */
+    t_paquete *pm = recibir_paquete(mem[1]);
+    if (pm) paquete_destruir(pm);
+    t_paquete *ps = recibir_paquete(sched[1]);
+    if (ps) paquete_destruir(ps);
+
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    close(sched[0]); close(sched[1]);
+    close(mem[0]);   close(mem[1]);
+    fd_scheduler      = fd_memory = -1;
+    segment_max_size  = saved_sms;
+    pc_modificado     = false;
+    debe_devolver_control = false;
+    return err;
+}
+
+static int test_mmu_validar_acceso_excede_limite(void){
+    int sched[2], mem[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sched) != 0
+        || socketpair(AF_UNIX, SOCK_STREAM, 0, mem) != 0){
+        perror("socketpair");
+        return 1;
+    }
+    fd_scheduler = sched[0];
+    fd_memory    = mem[0];
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 100; s->limite = 8;
+    list_add(ctx->tabla_segmentos, s);
+    contexto_actual       = ctx;
+    pid_actual            = 301;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    /* dir_logica=5, tamanio=5: desp=5, 5+5=10 > limite=8 → SEG_FAULT */
+    bool r = mmu_validar_acceso(5, 5);
+
+    int err = 0;
+    if (r){
+        fail("validar_acceso excede límite: debería retornar false");
+        err = 1;
+    }
+    if (!debe_devolver_control || !pc_modificado){
+        fail("validar_acceso SEG_FAULT excede límite: flags no seteados");
+        err = 1;
+    }
+
+    t_paquete *pm = recibir_paquete(mem[1]);
+    if (pm) paquete_destruir(pm);
+    t_paquete *ps = recibir_paquete(sched[1]);
+    if (ps) paquete_destruir(ps);
+
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    close(sched[0]); close(sched[1]);
+    close(mem[0]);   close(mem[1]);
+    fd_scheduler      = fd_memory = -1;
+    segment_max_size  = saved_sms;
+    pc_modificado     = false;
+    debe_devolver_control = false;
+    return err;
+}
+
+static int test_mmu_validar_acceso_valido(void){
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    contexto_actual       = ctx;
+    pid_actual            = 302;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    /* dir_logica=4, tamanio=4: seg=0, desp=4, 4+4=8 <= 64 → válido */
+    bool r = mmu_validar_acceso(4, 4);
+
+    int err = 0;
+    if (!r){
+        fail("validar_acceso válido: debería retornar true");
+        err = 1;
+    }
+    if (debe_devolver_control || pc_modificado){
+        fail("validar_acceso válido: no debería modificar flags de ciclo");
+        err = 1;
+    }
+
+    contexto_destruir(ctx);
+    contexto_actual  = NULL;
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/*
+ * test_mmu_obtener_dir_fisica_valida — verifica que base + desplazamiento
+ *   produce la dirección física correcta para un acceso válido.
+ *   seg 0: base=1024, limite=64; dir_logica=10, tam=4 → dir_fisica=1034
+ */
+static int test_mmu_obtener_dir_fisica_valida(void){
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 1024; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    contexto_actual       = ctx;
+    pid_actual            = 303;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    uint32_t dir_fisica = 0;
+    bool r = mmu_obtener_direccion_fisica(10, 4, &dir_fisica);
+
+    int err = 0;
+    if (!r){
+        fail("obtener_dir_fisica válida: debería retornar true");
+        err = 1;
+    }
+    if (dir_fisica != 1034u){
+        char buf[64];
+        snprintf(buf, sizeof(buf),
+                 "obtener_dir_fisica: esperada=1034, obtenida=%u", dir_fisica);
+        fail(buf);
+        err = 1;
+    }
+
+    contexto_destruir(ctx);
+    contexto_actual  = NULL;
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/* ===================================================================
+ *  CP3 — MOV_IN / MOV_OUT con stub de Memory Stick (socketpair + fork)
+ * =================================================================== */
+
+/*
+ * agregar_stick_test — crea un t_stick_info y lo agrega a lista_sticks.
+ *   El fd apunta al extremo CPU del socketpair (el stub usa el otro extremo).
+ */
+static t_stick_info *agregar_stick_test(uint32_t id, uint32_t tamanio,
+                                        uint32_t base_global, int fd){
+    t_stick_info *st = malloc(sizeof(t_stick_info));
+    st->stick_id    = id;
+    st->tamanio     = tamanio;
+    st->base_global = base_global;
+    st->fd          = fd;
+    st->ip          = strdup("127.0.0.1");
+    st->puerto      = strdup("0");
+    list_add(lista_sticks, st);
+    return st;
+}
+
+/*
+ * limpiar_lista_sticks_test — elimina los sticks de lista_sticks sin cerrar fds
+ *   (los tests cierran sus propios sockets al finalizar).
+ */
+static void limpiar_lista_sticks_test(void){
+    int n = list_size(lista_sticks);
+    for (int i = 0; i < n; i++){
+        t_stick_info *st = list_get(lista_sticks, i);
+        free(st->ip);
+        free(st->puerto);
+        free(st);
+    }
+    list_clean(lista_sticks);
+}
+
+/*
+ * stub_leer_fisico — hijo: recibe OP_LEER_FISICO{dir_local_esp, tam_esp},
+ *   responde con OP_LEER_FISICO + tam_esp bytes del valor (little-endian).
+ *   Termina con exit(0) si los parámetros coinciden; exit!=0 en error.
+ */
+static void stub_leer_fisico(int peer, uint32_t dir_local_esp,
+                              uint32_t tam_esp, uint32_t valor){
+    t_paquete *req = recibir_paquete(peer);
+    if (req == NULL || req->codigo_operacion != OP_LEER_FISICO){
+        if (req) paquete_destruir(req);
+        _exit(71);
+    }
+    uint32_t dl = buffer_leer_uint32(req->buffer);
+    uint32_t tm = buffer_leer_uint32(req->buffer);
+    paquete_destruir(req);
+    if (dl != dir_local_esp || tm != tam_esp){
+        _exit(72);
+    }
+
+    t_buffer *rb = buffer_crear(tm);
+    buffer_agregar(rb, &valor, tm);
+    t_paquete *resp = paquete_crear(OP_LEER_FISICO, rb);
+    enviar_paquete(resp, peer);
+    paquete_destruir(resp);
+    _exit(0);
+}
+
+/*
+ * stub_escribir_fisico — hijo: recibe OP_ESCRIBIR_FISICO{dir_local_esp, tam_esp, datos},
+ *   verifica que los datos igualen valor_esp (hasta 4 bytes), responde OK (uint32 0).
+ *   exit(0) si todo correcto; exit!=0 si no.
+ */
+static void stub_escribir_fisico(int peer, uint32_t dir_local_esp,
+                                  uint32_t tam_esp, uint32_t valor_esp){
+    t_paquete *req = recibir_paquete(peer);
+    if (req == NULL || req->codigo_operacion != OP_ESCRIBIR_FISICO){
+        if (req) paquete_destruir(req);
+        _exit(73);
+    }
+    uint32_t dl = buffer_leer_uint32(req->buffer);
+    uint32_t tm = buffer_leer_uint32(req->buffer);
+    uint32_t recibido = 0;
+    if (tm <= sizeof(uint32_t)){
+        buffer_leer(req->buffer, &recibido, tm);
+    }
+    paquete_destruir(req);
+    if (dl != dir_local_esp || tm != tam_esp || recibido != valor_esp){
+        _exit(74);
+    }
+
+    t_buffer *rb = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(rb, 0u); /* MEM_OK */
+    t_paquete *resp = paquete_crear(OP_ESCRIBIR_FISICO, rb);
+    enviar_paquete(resp, peer);
+    paquete_destruir(resp);
+    _exit(0);
+}
+
+/*
+ * test_execute_mov_in_registro_4bytes — MOV_IN EAX con SI=0.
+ *   Segmento 0: base=0, limite=64 → dir_fisica=0.
+ *   Stub responde con 4 bytes = 0x12345678.
+ *   Verifica que ctx->eax == 0x12345678 tras la ejecución.
+ */
+static int test_execute_mov_in_registro_4bytes(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+    pid_t child = fork();
+    if (child < 0){ perror("fork"); close(fds[0]); close(fds[1]); return 1; }
+    if (child == 0){
+        close(fds[0]);
+        stub_leer_fisico(fds[1], 0, 4, 0x12345678u);
+    }
+    close(fds[1]);
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    ctx->si = 0;    /* dir_logica SI=0 → seg=0, desp=0 → dir_fisica=0 */
+    contexto_actual       = ctx;
+    pid_actual            = 400;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    agregar_stick_test(0, 256, 0, fds[0]);
+
+    t_instruccion *instr = decode_instruccion("MOV_IN EAX");
+    ejecutor_t ej = obtener_ejecutor(instr->opcode);
+    ej(instr);
+
+    int err = 0;
+    if (ctx->eax != 0x12345678u){
+        char buf[64];
+        snprintf(buf, sizeof(buf),
+                 "MOV_IN EAX: esperado 0x12345678, obtenido 0x%X", ctx->eax);
+        fail(buf);
+        err = 1;
+    }
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        char buf[64];
+        snprintf(buf, sizeof(buf), "MOV_IN EAX stub exit=%d",
+                 WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        fail(buf);
+        err = 1;
+    }
+
+    instruccion_destruir(instr);
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    limpiar_lista_sticks_test();
+    close(fds[0]);
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/*
+ * test_execute_mov_in_registro_1byte — MOV_IN AX con SI=0.
+ *   Stub responde con 1 byte = 0xAB.
+ *   Verifica que ctx->ax == 0xAB tras la ejecución.
+ */
+static int test_execute_mov_in_registro_1byte(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+    pid_t child = fork();
+    if (child < 0){ perror("fork"); close(fds[0]); close(fds[1]); return 1; }
+    if (child == 0){
+        close(fds[0]);
+        /* Recibir OP_LEER_FISICO, responder con 1 byte */
+        t_paquete *req = recibir_paquete(fds[1]);
+        if (req == NULL || req->codigo_operacion != OP_LEER_FISICO){
+            if (req) paquete_destruir(req);
+            _exit(75);
+        }
+        uint32_t dl = buffer_leer_uint32(req->buffer);
+        uint32_t tm = buffer_leer_uint32(req->buffer);
+        paquete_destruir(req);
+        if (dl != 0 || tm != 1) _exit(76);
+        t_buffer *rb = buffer_crear(1);
+        buffer_agregar_uint8(rb, 0xAB);
+        t_paquete *resp = paquete_crear(OP_LEER_FISICO, rb);
+        enviar_paquete(resp, fds[1]);
+        paquete_destruir(resp);
+        _exit(0);
+    }
+    close(fds[1]);
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    ctx->si = 0;
+    contexto_actual       = ctx;
+    pid_actual            = 401;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    agregar_stick_test(0, 256, 0, fds[0]);
+
+    t_instruccion *instr = decode_instruccion("MOV_IN AX");
+    ejecutor_t ej = obtener_ejecutor(instr->opcode);
+    ej(instr);
+
+    int err = 0;
+    if (ctx->ax != 0xAB){
+        char buf[64];
+        snprintf(buf, sizeof(buf),
+                 "MOV_IN AX: esperado 0xAB, obtenido 0x%X", ctx->ax);
+        fail(buf);
+        err = 1;
+    }
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        fail("MOV_IN AX stub terminó con error");
+        err = 1;
+    }
+
+    instruccion_destruir(instr);
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    limpiar_lista_sticks_test();
+    close(fds[0]);
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/*
+ * test_execute_mov_out_registro_4bytes — MOV_OUT EBX con DI=0, EBX=0xDEAD1234.
+ *   El stub verifica que recibe OP_ESCRIBIR_FISICO con dir_local=0, tam=4,
+ *   datos=0xDEAD1234 y responde OK.
+ */
+static int test_execute_mov_out_registro_4bytes(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+    pid_t child = fork();
+    if (child < 0){ perror("fork"); close(fds[0]); close(fds[1]); return 1; }
+    if (child == 0){
+        close(fds[0]);
+        stub_escribir_fisico(fds[1], 0, 4, 0xDEAD1234u);
+    }
+    close(fds[1]);
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    ctx->di  = 0;           /* dir_logica DI=0 → dir_fisica=0 */
+    ctx->ebx = 0xDEAD1234u;
+    contexto_actual       = ctx;
+    pid_actual            = 402;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    agregar_stick_test(0, 256, 0, fds[0]);
+
+    t_instruccion *instr = decode_instruccion("MOV_OUT EBX");
+    ejecutor_t ej = obtener_ejecutor(instr->opcode);
+    ej(instr);
+
+    int err = 0;
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        char buf[64];
+        snprintf(buf, sizeof(buf), "MOV_OUT EBX stub exit=%d — datos escritos incorrectos",
+                 WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        fail(buf);
+        err = 1;
+    }
+
+    instruccion_destruir(instr);
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    limpiar_lista_sticks_test();
+    close(fds[0]);
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/* ===================================================================
+ *  CP3 — COPY_MEM con un solo Memory Stick
+ * =================================================================== */
+
+/*
+ * stub_copy_mem — hijo: responde OP_LEER_FISICO(dir=0, tam=4) con valor_origen,
+ *   luego verifica OP_ESCRIBIR_FISICO(dir=8, tam=4, datos=valor_origen) y responde OK.
+ *
+ * Layout esperado:
+ *   SI=0 → seg=0, desp=0 → dir_fisica_origen=0
+ *   DI=8 → seg=0, desp=8 → dir_fisica_destino=8
+ */
+static void stub_copy_mem(int peer, uint32_t valor_origen){
+    /* 1. Lectura del origen */
+    t_paquete *r1 = recibir_paquete(peer);
+    if (r1 == NULL || r1->codigo_operacion != OP_LEER_FISICO){ _exit(77); }
+    uint32_t dl1 = buffer_leer_uint32(r1->buffer);
+    uint32_t tm1 = buffer_leer_uint32(r1->buffer);
+    paquete_destruir(r1);
+    if (dl1 != 0 || tm1 != 4) _exit(78);
+
+    t_buffer *rb1 = buffer_crear(4);
+    buffer_agregar(rb1, &valor_origen, 4);
+    t_paquete *resp1 = paquete_crear(OP_LEER_FISICO, rb1);
+    enviar_paquete(resp1, peer);
+    paquete_destruir(resp1);
+
+    /* 2. Escritura del destino */
+    t_paquete *r2 = recibir_paquete(peer);
+    if (r2 == NULL || r2->codigo_operacion != OP_ESCRIBIR_FISICO){ _exit(79); }
+    uint32_t dl2 = buffer_leer_uint32(r2->buffer);
+    uint32_t tm2 = buffer_leer_uint32(r2->buffer);
+    uint32_t recibido = 0;
+    buffer_leer(r2->buffer, &recibido, 4);
+    paquete_destruir(r2);
+    if (dl2 != 8 || tm2 != 4 || recibido != valor_origen) _exit(79);
+
+    t_buffer *rb2 = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(rb2, 0u);
+    t_paquete *resp2 = paquete_crear(OP_ESCRIBIR_FISICO, rb2);
+    enviar_paquete(resp2, peer);
+    paquete_destruir(resp2);
+    _exit(0);
+}
+
+/*
+ * test_execute_copy_mem_mismo_stick — copia ECX=4 bytes de SI=0 a DI=8,
+ *   ambas direcciones en el segmento 0 (base=0, limite=64) dentro del mismo stick.
+ */
+static int test_execute_copy_mem_mismo_stick(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+
+    uint32_t valor_origen = 0xC0FFEE00u;
+
+    pid_t child = fork();
+    if (child < 0){ perror("fork"); close(fds[0]); close(fds[1]); return 1; }
+    if (child == 0){
+        close(fds[0]);
+        stub_copy_mem(fds[1], valor_origen);
+    }
+    close(fds[1]);
+
+    uint32_t saved_sms = segment_max_size;
+    segment_max_size = 256;
+
+    t_cpu_context *ctx = contexto_crear();
+    t_segmento *s = malloc(sizeof(t_segmento));
+    s->id = 0; s->base = 0; s->limite = 64;
+    list_add(ctx->tabla_segmentos, s);
+    ctx->si  = 0;  /* fuente: dir_fisica=0 */
+    ctx->di  = 8;  /* destino: dir_fisica=8 */
+    ctx->ecx = 4;  /* tamaño: 4 bytes */
+    contexto_actual       = ctx;
+    pid_actual            = 403;
+    pc_modificado         = false;
+    debe_devolver_control = false;
+
+    agregar_stick_test(0, 256, 0, fds[0]);
+
+    t_instruccion *instr = decode_instruccion("COPY_MEM ECX");
+    ejecutor_t ej = obtener_ejecutor(instr->opcode);
+    ej(instr);
+
+    int err = 0;
+    if (debe_devolver_control){
+        fail("COPY_MEM válido no debería marcar debe_devolver_control");
+        err = 1;
+    }
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        char buf[64];
+        snprintf(buf, sizeof(buf), "COPY_MEM stub exit=%d",
+                 WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        fail(buf);
+        err = 1;
+    }
+
+    instruccion_destruir(instr);
+    contexto_destruir(ctx);
+    contexto_actual = NULL;
+    limpiar_lista_sticks_test();
+    close(fds[0]);
+    segment_max_size = saved_sms;
+    return err;
+}
+
+/* ===================================================================
+ *  CP3 — Split multi-stick: mmu_leer_fisico y mmu_escribir_fisico
+ * =================================================================== */
+
+/*
+ * Escenario:
+ *   stick0: base_global=0, tamanio=4  → dir_fisica 0..3
+ *   stick1: base_global=4, tamanio=8  → dir_fisica 4..11
+ *
+ * mmu_leer_fisico(2, 6, buf):
+ *   → stick0: dir_local=2, tam=2   (bytes en 2..3 del stick0)
+ *   → stick1: dir_local=0, tam=4   (bytes en 4..7, desde offset 0 en stick1)
+ *   Resultado: {0x01,0x02,0x03,0x04,0x05,0x06}
+ */
+static void stub_split_leer(int peer0, int peer1){
+    t_paquete *r0 = recibir_paquete(peer0);
+    if (r0 == NULL || r0->codigo_operacion != OP_LEER_FISICO){ _exit(85); }
+    uint32_t dl0 = buffer_leer_uint32(r0->buffer);
+    uint32_t tm0 = buffer_leer_uint32(r0->buffer);
+    paquete_destruir(r0);
+    if (dl0 != 2 || tm0 != 2) _exit(86);
+
+    uint8_t data0[2] = {0x01, 0x02};
+    t_buffer *b0 = buffer_crear(2);
+    buffer_agregar(b0, data0, 2);
+    t_paquete *rsp0 = paquete_crear(OP_LEER_FISICO, b0);
+    enviar_paquete(rsp0, peer0);
+    paquete_destruir(rsp0);
+
+    t_paquete *r1 = recibir_paquete(peer1);
+    if (r1 == NULL || r1->codigo_operacion != OP_LEER_FISICO){ _exit(87); }
+    uint32_t dl1 = buffer_leer_uint32(r1->buffer);
+    uint32_t tm1 = buffer_leer_uint32(r1->buffer);
+    paquete_destruir(r1);
+    if (dl1 != 0 || tm1 != 4) _exit(88);
+
+    uint8_t data1[4] = {0x03, 0x04, 0x05, 0x06};
+    t_buffer *b1 = buffer_crear(4);
+    buffer_agregar(b1, data1, 4);
+    t_paquete *rsp1 = paquete_crear(OP_LEER_FISICO, b1);
+    enviar_paquete(rsp1, peer1);
+    paquete_destruir(rsp1);
+    _exit(0);
+}
+
+static int test_mmu_leer_fisico_split_dos_sticks(void){
+    int fds0[2], fds1[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds0) != 0
+        || socketpair(AF_UNIX, SOCK_STREAM, 0, fds1) != 0){
+        perror("socketpair"); return 1;
+    }
+
+    pid_t child = fork();
+    if (child < 0){
+        perror("fork");
+        close(fds0[0]); close(fds0[1]);
+        close(fds1[0]); close(fds1[1]);
+        return 1;
+    }
+    if (child == 0){
+        close(fds0[0]); close(fds1[0]);
+        stub_split_leer(fds0[1], fds1[1]);
+    }
+    close(fds0[1]);
+    close(fds1[1]);
+
+    agregar_stick_test(0, 4, 0, fds0[0]);
+    agregar_stick_test(1, 8, 4, fds1[0]);
+
+    uint8_t datos[6] = {0};
+    bool r = mmu_leer_fisico(2, 6, datos);
+
+    int err = 0;
+    if (!r){
+        fail("mmu_leer_fisico split: debería retornar true");
+        err = 1;
+    }
+    uint8_t esp[6] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06};
+    if (memcmp(datos, esp, 6) != 0){
+        char buf[128];
+        snprintf(buf, sizeof(buf),
+                 "mmu_leer_fisico split: bytes [%02X %02X %02X %02X %02X %02X]"
+                 " esperados [01 02 03 04 05 06]",
+                 datos[0], datos[1], datos[2], datos[3], datos[4], datos[5]);
+        fail(buf);
+        err = 1;
+    }
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        char buf[64];
+        snprintf(buf, sizeof(buf), "split leer stub exit=%d",
+                 WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        fail(buf);
+        err = 1;
+    }
+
+    limpiar_lista_sticks_test();
+    close(fds0[0]); close(fds1[0]);
+    return err;
+}
+
+/*
+ * mmu_escribir_fisico(2, 4, {0xAA,0xBB,0xCC,0xDD}):
+ *   → stick0: dir_local=2, tam=2, data={0xAA,0xBB}
+ *   → stick1: dir_local=0, tam=2, data={0xCC,0xDD}
+ */
+static void stub_split_escribir(int peer0, int peer1){
+    t_paquete *r0 = recibir_paquete(peer0);
+    if (r0 == NULL || r0->codigo_operacion != OP_ESCRIBIR_FISICO){ _exit(89); }
+    uint32_t dl0 = buffer_leer_uint32(r0->buffer);
+    uint32_t tm0 = buffer_leer_uint32(r0->buffer);
+    uint8_t  d0[2]; buffer_leer(r0->buffer, d0, 2);
+    paquete_destruir(r0);
+    if (dl0 != 2 || tm0 != 2 || d0[0] != 0xAA || d0[1] != 0xBB) _exit(90);
+    t_buffer *b0 = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(b0, 0u);
+    t_paquete *rsp0 = paquete_crear(OP_ESCRIBIR_FISICO, b0);
+    enviar_paquete(rsp0, peer0);
+    paquete_destruir(rsp0);
+
+    t_paquete *r1 = recibir_paquete(peer1);
+    if (r1 == NULL || r1->codigo_operacion != OP_ESCRIBIR_FISICO){ _exit(91); }
+    uint32_t dl1 = buffer_leer_uint32(r1->buffer);
+    uint32_t tm1 = buffer_leer_uint32(r1->buffer);
+    uint8_t  d1[2]; buffer_leer(r1->buffer, d1, 2);
+    paquete_destruir(r1);
+    if (dl1 != 0 || tm1 != 2 || d1[0] != 0xCC || d1[1] != 0xDD) _exit(92);
+    t_buffer *b1 = buffer_crear(sizeof(uint32_t));
+    buffer_agregar_uint32(b1, 0u);
+    t_paquete *rsp1 = paquete_crear(OP_ESCRIBIR_FISICO, b1);
+    enviar_paquete(rsp1, peer1);
+    paquete_destruir(rsp1);
+    _exit(0);
+}
+
+static int test_mmu_escribir_fisico_split_dos_sticks(void){
+    int fds0[2], fds1[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds0) != 0
+        || socketpair(AF_UNIX, SOCK_STREAM, 0, fds1) != 0){
+        perror("socketpair"); return 1;
+    }
+
+    pid_t child = fork();
+    if (child < 0){
+        perror("fork");
+        close(fds0[0]); close(fds0[1]);
+        close(fds1[0]); close(fds1[1]);
+        return 1;
+    }
+    if (child == 0){
+        close(fds0[0]); close(fds1[0]);
+        stub_split_escribir(fds0[1], fds1[1]);
+    }
+    close(fds0[1]);
+    close(fds1[1]);
+
+    agregar_stick_test(0, 4, 0, fds0[0]);
+    agregar_stick_test(1, 8, 4, fds1[0]);
+
+    uint8_t datos[4] = {0xAA, 0xBB, 0xCC, 0xDD};
+    bool r = mmu_escribir_fisico(2, 4, datos);
+
+    int err = 0;
+    if (!r){
+        fail("mmu_escribir_fisico split: debería retornar true");
+        err = 1;
+    }
+
+    int st = 0;
+    waitpid(child, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0){
+        char buf[64];
+        snprintf(buf, sizeof(buf), "split escribir stub exit=%d",
+                 WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        fail(buf);
+        err = 1;
+    }
+
+    limpiar_lista_sticks_test();
+    close(fds0[0]); close(fds1[0]);
+    return err;
+}
+
+/* ===================================================================
+ *  CP3 — Hot-plug: recibir_paquete_memory + procesar_nuevo_stick (D-03)
+ * =================================================================== */
+
+/*
+ * test_recibir_paquete_memory_paquete_normal — sin OP_NUEVO_STICK intercalado,
+ *   el wrapper debe retornar el paquete directamente sin procesar nada.
+ */
+static int test_recibir_paquete_memory_paquete_normal(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+    fd_memory = fds[0];
+
+    const char *texto = "NOOP";
+    uint32_t    len   = (uint32_t) strlen(texto);
+    t_buffer   *buf   = buffer_crear(sizeof(uint32_t) + len);
+    buffer_agregar_string(buf, len, (char *) texto);
+    t_paquete  *paq   = paquete_crear(OP_OBTENER_INSTRUCCION, buf);
+    enviar_paquete(paq, fds[1]);
+    paquete_destruir(paq);
+
+    t_paquete *recibido = recibir_paquete_memory();
+
+    int err = 0;
+    if (recibido == NULL){
+        fail("recibir_paquete_memory: devolvió NULL para paquete normal");
+        err = 1;
+    } else {
+        if (recibido->codigo_operacion != OP_OBTENER_INSTRUCCION){
+            fail("recibir_paquete_memory: opcode incorrecto para paquete normal");
+            err = 1;
+        }
+        paquete_destruir(recibido);
+    }
+
+    close(fds[0]); close(fds[1]);
+    fd_memory = -1;
+    return err;
+}
+
+/*
+ * test_recibir_paquete_memory_hotplug_intercalado — el stub envía primero
+ *   OP_NUEVO_STICK (IP con puerto 1 → conexión falla, no fatal) y luego
+ *   OP_OBTENER_INSTRUCCION. El wrapper debe:
+ *     1. Procesar el OP_NUEVO_STICK transparentemente.
+ *     2. Incrementar espacio_fisico_total += tamanio del stick.
+ *     3. Retornar el OP_OBTENER_INSTRUCCION al caller.
+ */
+static int test_recibir_paquete_memory_hotplug_intercalado(void){
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+    fd_memory = fds[0];
+
+    uint32_t saved_espacio = espacio_fisico_total;
+    espacio_fisico_total = 0;
+
+    /* OP_NUEVO_STICK: stick_id=7, tamanio=128, puerto=1 (sin servidor → falla) */
+    {
+        const char *ip     = "127.0.0.1";
+        const char *puerto = "1";
+        uint32_t bsz = sizeof(uint32_t) * 2
+                      + sizeof(uint32_t) + strlen(ip)
+                      + sizeof(uint32_t) + strlen(puerto);
+        t_buffer *nb = buffer_crear(bsz);
+        buffer_agregar_uint32(nb, 7u);
+        buffer_agregar_uint32(nb, 128u);
+        buffer_agregar_string(nb, strlen(ip),     (char *) ip);
+        buffer_agregar_string(nb, strlen(puerto), (char *) puerto);
+        t_paquete *np = paquete_crear(OP_NUEVO_STICK, nb);
+        enviar_paquete(np, fds[1]);
+        paquete_destruir(np);
+    }
+
+    /* OP_OBTENER_INSTRUCCION normal */
+    {
+        const char *texto = "SET EAX 99";
+        uint32_t    len   = (uint32_t) strlen(texto);
+        t_buffer   *b     = buffer_crear(sizeof(uint32_t) + len);
+        buffer_agregar_string(b, len, (char *) texto);
+        t_paquete  *p     = paquete_crear(OP_OBTENER_INSTRUCCION, b);
+        enviar_paquete(p, fds[1]);
+        paquete_destruir(p);
+    }
+
+    t_paquete *resultado = recibir_paquete_memory();
+
+    int err = 0;
+    if (resultado == NULL){
+        fail("hotplug intercalado: recibir_paquete_memory devolvió NULL");
+        err = 1;
+    } else {
+        if (resultado->codigo_operacion != OP_OBTENER_INSTRUCCION){
+            char buf[64];
+            snprintf(buf, sizeof(buf),
+                     "hotplug intercalado: opcode=%d (esperado %d)",
+                     resultado->codigo_operacion, OP_OBTENER_INSTRUCCION);
+            fail(buf);
+            err = 1;
+        }
+        paquete_destruir(resultado);
+    }
+
+    if (espacio_fisico_total != 128u){
+        char buf[64];
+        snprintf(buf, sizeof(buf),
+                 "hotplug intercalado: espacio_fisico_total=%u (esperado 128)",
+                 espacio_fisico_total);
+        fail(buf);
+        err = 1;
+    }
+
+    limpiar_lista_sticks_test();
+    close(fds[0]); close(fds[1]);
+    fd_memory = -1;
+    espacio_fisico_total = saved_espacio;
+    return err;
+}
+
+/*
+ * test_procesar_nuevo_stick_fallido_actualiza_espacio — incluso cuando la
+ *   conexión al nuevo stick falla, espacio_fisico_total debe incrementar en
+ *   el tamaño del stick para preservar la coherencia del espacio de
+ *   direcciones (D-03).
+ *
+ * El paquete se pasa por un socketpair para que el buffer sea deserializado
+ * por recibir_paquete (offset=0), replicando exactamente el flujo de producción.
+ */
+static int test_procesar_nuevo_stick_fallido_actualiza_espacio(void){
+    /* Construir y serializar el OP_NUEVO_STICK a través de socketpair */
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0){
+        perror("socketpair"); return 1;
+    }
+
+    const char *ip     = "127.0.0.1";
+    const char *puerto = "1";
+    {
+        uint32_t bsz = sizeof(uint32_t) * 2
+                      + sizeof(uint32_t) + strlen(ip)
+                      + sizeof(uint32_t) + strlen(puerto);
+        t_buffer *nb = buffer_crear(bsz);
+        buffer_agregar_uint32(nb, 10u);
+        buffer_agregar_uint32(nb, 200u);
+        buffer_agregar_string(nb, strlen(ip),     (char *) ip);
+        buffer_agregar_string(nb, strlen(puerto), (char *) puerto);
+        t_paquete *paq = paquete_crear(OP_NUEVO_STICK, nb);
+        enviar_paquete(paq, fds[1]);
+        paquete_destruir(paq);
+        close(fds[1]);
+    }
+
+    /* Recibir con recibir_paquete: el buffer queda con offset=0 */
+    t_paquete *paq_recv = recibir_paquete(fds[0]);
+    close(fds[0]);
+    if (paq_recv == NULL){
+        fail("test_procesar_nuevo_stick: recibir_paquete devolvió NULL");
+        return 1;
+    }
+
+    uint32_t saved_espacio = espacio_fisico_total;
+    espacio_fisico_total = 500u;
+    int lista_antes = list_size(lista_sticks);
+
+    procesar_nuevo_stick(paq_recv);
+    paquete_destruir(paq_recv);
+
+    int err = 0;
+    if (espacio_fisico_total != 700u){
+        char buf[96];
+        snprintf(buf, sizeof(buf),
+                 "procesar_nuevo_stick falla: espacio_fisico_total=%u (esp 700)",
+                 espacio_fisico_total);
+        fail(buf);
+        err = 1;
+    }
+    if (list_size(lista_sticks) != lista_antes){
+        fail("stick con conexión fallida no debe agregarse a lista_sticks");
+        err = 1;
+    }
+
+    espacio_fisico_total = saved_espacio;
+    return err;
+}
+
 /* Macro para ejecutar un test y reportar resultado */
 #define RUN_TEST(fn) do { \
     int _r = fn(); \
@@ -1889,7 +3001,7 @@ int main(void){
     inicializar_configuracion(CONFIG_PATH);
     inicializar_globals("test");
 
-    printf("\n=== CPU Checkpoint 2 — Test Suite ===\n\n");
+    printf("\n=== CPU Checkpoint 2 + 3 — Test Suite ===\n\n");
 
     printf("[Decode]\n");
     RUN_TEST(test_decode_set);
@@ -1937,6 +3049,39 @@ int main(void){
     RUN_TEST(test_pipeline_mini_programa);
     RUN_TEST(test_pipeline_jnz_loop);
     RUN_TEST(test_pipeline_syscall_pc_incrementado);
+
+    printf("\n[CP3 — MMU Traducción]\n");
+    RUN_TEST(test_mmu_translate_basico);
+    RUN_TEST(test_mmu_translate_seg_max_size_cero);
+
+    printf("\n[CP3 — MMU buscar_segmento y hay_segfault]\n");
+    RUN_TEST(test_mmu_buscar_segmento);
+    RUN_TEST(test_mmu_hay_segfault);
+
+    printf("\n[CP3 — MMU validar_acceso]\n");
+    RUN_TEST(test_mmu_validar_acceso_segmento_inexistente);
+    RUN_TEST(test_mmu_validar_acceso_excede_limite);
+    RUN_TEST(test_mmu_validar_acceso_valido);
+    RUN_TEST(test_mmu_obtener_dir_fisica_valida);
+
+    printf("\n[CP3 — MOV_IN]\n");
+    RUN_TEST(test_execute_mov_in_registro_4bytes);
+    RUN_TEST(test_execute_mov_in_registro_1byte);
+
+    printf("\n[CP3 — MOV_OUT]\n");
+    RUN_TEST(test_execute_mov_out_registro_4bytes);
+
+    printf("\n[CP3 — COPY_MEM]\n");
+    RUN_TEST(test_execute_copy_mem_mismo_stick);
+
+    printf("\n[CP3 — Split multi-stick]\n");
+    RUN_TEST(test_mmu_leer_fisico_split_dos_sticks);
+    RUN_TEST(test_mmu_escribir_fisico_split_dos_sticks);
+
+    printf("\n[CP3 — Hot-plug de Memory Sticks (D-03)]\n");
+    RUN_TEST(test_recibir_paquete_memory_paquete_normal);
+    RUN_TEST(test_recibir_paquete_memory_hotplug_intercalado);
+    RUN_TEST(test_procesar_nuevo_stick_fallido_actualiza_espacio);
 
     liberar_globals();
     liberar_configuracion();

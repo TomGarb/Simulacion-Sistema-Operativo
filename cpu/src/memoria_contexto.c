@@ -1,6 +1,7 @@
 #include "memoria_contexto.h"
 #include "contexto.h"
 #include "globals.h"
+#include "conexiones.h"
 
 #include <conexion.h>
 #include <commons/collections/list.h>
@@ -81,7 +82,7 @@ obtener_contexto(uint32_t pid){
     enviar_paquete(req, fd_memory);
     paquete_destruir(req);
 
-    t_paquete *resp = recibir_paquete(fd_memory);
+    t_paquete *resp = recibir_paquete_memory();
     if (resp == NULL){
         log_error(logger,
                   "obtener_contexto: Kernel Memory no respondió (PID %u) — abortando",

@@ -36,7 +36,7 @@
 - [x] MOV_IN / MOV_OUT: lectura y escritura en Memory Stick via MMU
 - [x] COPY_MEM: copia entre direcciones via MMU, posiblemente multi-stick
 - [x] Split multi-stick: dividir operaciones que abarquen más de un Memory Stick
-- [ ] Hot-plug de Memory Sticks: detectar y conectar nuevos sticks sin reiniciar
+- [x] Hot-plug de Memory Sticks: detectar y conectar nuevos sticks sin reiniciar
 - [x] Log de lectura/escritura física
 
 ## Entrega Final
@@ -82,3 +82,5 @@
 | 2026-06-04 | Log de lectura/escritura física (SDD §6) | Formato: `PID: <PID> - Acción: <LEER/ESCRIBIR> - Dirección Física: <DIR> - Valor: <VAL>`. Emitido al final de `ejecutar_mov_in` (LEER) y `ejecutar_mov_out` (ESCRIBIR). |
 | 2026-06-04 | Fix compatibilidad CPU↔Memory Stick (post-pull cb69029) | `leer_de_stick`: valida `resp->buffer->size >= tamanio` antes de leer (MS envía buffer vacío en error). `escribir_en_stick`: lee `uint32_t resultado` del response y verifica `MEM_OK==0` (MS envía `MEM_OK`/`MEM_ERROR` como uint32_t, la CPU no lo leía). |
 | 2026-06-04 | COPY_MEM: ejecutor completo | `ejecutar_copy_mem` en `execute.c`. Lee tamaño del registro parámetro; valida ambas traducciones (SI→origen, DI→destino) antes de I/O; lee `tamanio` bytes de origen y escribe en destino via `mmu_leer_fisico`/`mmu_escribir_fisico`. Emite logs LEER + ESCRIBIR (SDD §6). Buffer heap-allocated y liberado. Dispatch table actualizada. |
+| 2026-06-09 | Tests Checkpoint 3 (17 nuevos) | `cpu/tests/test_pipeline.c`: 17 tests CP3 — MMU translate (6 casos), seg_max_size=0, buscar_segmento, hay_segfault (4 casos), validar_acceso (seg inexistente + excede límite + válido), obtener_dir_fisica, MOV_IN EAX + AX, MOV_OUT EBX, COPY_MEM ECX, split multi-stick LEER + ESCRIBIR, recibir_paquete_memory normal + hotplug intercalado, procesar_nuevo_stick fallido. Total suite: 48/48 OK. |
+| 2026-06-09 | Hot-plug de Memory Sticks (D-03) | `OP_NUEVO_STICK` (55) en `utils/src/conexion.h`. CPU: `recibir_paquete_memory()` wrapper en `conexiones.c/h` que procesa notificaciones transparentemente; `procesar_nuevo_stick()` conecta al nuevo stick y agrega a `lista_sticks`; `espacio_fisico_total` global para base_global de nuevos sticks. Callers actualizados: `fetch.c`, `memoria_contexto.c`. KM: `notificar_sticks_nuevos()` en `handler_cpu.c` envía `OP_NUEVO_STICK` por cada stick nuevo antes de procesar cada request. |

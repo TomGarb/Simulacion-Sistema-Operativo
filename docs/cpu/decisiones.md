@@ -260,6 +260,22 @@
 
 ---
 
+### D-03 — Mecanismo de hot-plug de Memory Sticks
+- **Fecha**: 09-06-2026
+- **Decisión**:
+  - **Estrategia**: Kernel Memory envía `OP_NUEVO_STICK` (55) a cada CPU conectada cuando un nuevo Memory Stick se une al sistema. La CPU recibe la notificación de forma transparente (intercalada con las respuestas normales en `fd_memory`) y abre una conexión TCP al nuevo stick.
+  - **Payload de `OP_NUEVO_STICK`**: `{stick_id (uint32_t), tamanio (uint32_t), ip (string length-prefixed), puerto (string length-prefixed)}`. Mismo formato que cada entrada en `OP_LISTA_STICKS` (D-11).
+  - **CPU — wrapper `recibir_paquete_memory()`**: reemplaza todos los `recibir_paquete(fd_memory)` en `fetch.c` y `memoria_contexto.c`. Dentro de un loop, lee un paquete; si el opcode es `OP_NUEVO_STICK`, lo procesa (conecta al stick, agrega a `lista_sticks`, recalcula `base_global`) y lee de nuevo. Si el opcode es cualquier otro, lo retorna al caller. Así las notificaciones son transparentes para los callers existentes.
+  - **CPU — `procesar_nuevo_stick(t_paquete*)`**: deserializa el payload, calcula `base_global = espacio_fisico_total`, intenta `conectar_a_servidor(ip, puerto)` + handshake + `OP_IDENTIFICACION`. Si la conexión falla, logea `log_error` y **no** agrega el stick (la dirección queda inalcanzable; operaciones que la referencien fallarán con error de stick no encontrado). Si la conexión tiene éxito, agrega `t_stick_info` a `lista_sticks`. En ambos casos, incrementa `espacio_fisico_total += tamanio` para preservar la coherencia del espacio de direcciones físico.
+  - **CPU — `espacio_fisico_total`**: nueva global `uint32_t` en `globals.h/c`. Se inicializa al final de `conectar_sticks()` con la suma acumulada de todos los sticks (incluyendo los que fallaron al conectar). Se actualiza en `procesar_nuevo_stick` con cada notificación recibida.
+  - **KM — mecanismo de envío**: el handler_cpu del Kernel Memory mantiene un contador local `ultimo_stick_conocido`, inicializado con `list_size(list_sticks_conectados)` al comienzo del handler. En cada iteración del loop (tras leer un request del CPU), compara con el tamaño actual de la lista bajo `mutex_list_sticks`; si hay sticks nuevos, envía un `OP_NUEVO_STICK` por cada uno antes de procesar el request. Esto garantiza que solo el thread handler escribe al socket del CPU (sin races de escritura concurrente).
+  - **Timing**: las notificaciones se entregan entre pares request–response. Si el CPU no está leyendo de `fd_memory` (ej. bloqueado esperando `OP_DISPATCH`), la notificación queda en el buffer TCP y se procesa en el siguiente `recibir_paquete_memory()` (ej. al restaurar contexto en el próximo dispatch).
+- **Justificación**: El SDD §2.3 y §7 D-03 exigen hot-plug sin reiniciar la CPU, coordinado con KM. El enfoque push (KM → CPU) es más eficiente que polling, y el wrapper transparente evita modificar la lógica de fetch/contexto. El mecanismo de contador local en el handler KM evita mutexes adicionales en el socket y races entre threads. El payload reutiliza el mismo formato de D-11 para consistencia.
+- **Impacto**: `utils/src/conexion.h` (opcode 55), `cpu/src/globals.h/c`, `cpu/src/conexiones.h/c`, `cpu/src/fetch.c`, `cpu/src/memoria_contexto.c`, `kernel_memory/src/handler_cpu.c`.
+- **Estado**: Activa
+
+---
+
 ### D-22 — Tamaño de operación en MOV_IN y MOV_OUT
 - **Fecha**: 04-06-2026
 - **Decisión**: MOV_IN y MOV_OUT operan con un tamaño igual al ancho del registro indicado como parámetro: 1 byte para AX/BX/CX/DX, 4 bytes para EAX/EBX/ECX/EDX/SI/DI/PC. Se expone `registro_tamanio(nombre)` en `contexto.h/c` (extensión de D-09) para que los ejecutores no dupliquen la lógica de mapeo nombre→tamaño. MOV_IN lee desde la dirección lógica en SI; MOV_OUT escribe en la dirección lógica en DI. En ambos casos la operación es atómica desde el punto de vista del caller: el split multi-stick (D-06) es transparente. El valor leído/escrito se logea como entero decimal sin signo (`%u`) en el log obligatorio del SDD §6.
