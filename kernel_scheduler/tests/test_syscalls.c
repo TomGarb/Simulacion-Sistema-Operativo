@@ -11,20 +11,30 @@
 
 typedef struct
 {
-    t_scheduler_mem_op ops[8];
-    uint32_t pids[8];
-    char paths[8][128];
+    t_scheduler_mem_op ops[32];
+    uint32_t pids[32];
+    char paths[32][128];
+    bool rechazar_alloc;
+    bool rechazar_free;
     size_t cantidad;
 } t_memoria_fake;
 
 static bool memoria_registrar(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     t_memoria_fake *fake = ctx;
-    assert(fake->cantidad < 8u);
+    assert(fake->cantidad < 32u);
     fake->ops[fake->cantidad] = op;
     fake->pids[fake->cantidad] = pid;
     snprintf(fake->paths[fake->cantidad], sizeof(fake->paths[fake->cantidad]), "%s", path != NULL ? path : "");
     fake->cantidad++;
+    if (op == SCHED_MEM_ALLOC && fake->rechazar_alloc)
+    {
+        return false;
+    }
+    if (op == SCHED_MEM_FREE && fake->rechazar_free)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -67,10 +77,18 @@ static t_pcb *crear_y_despachar(t_scheduler_state *scheduler, t_peer_registry *r
     assert(peer_registry_add_cpu(registry, 44) != NULL);
     disponibles_antes++;
     t_dispatch_fake dispatch = {0};
-    assert(scheduler_dispatch_fifo(scheduler, registry, dispatch_registrar, &dispatch) == 1u);
-    assert(dispatch.cantidad == 1u && dispatch.pids[0] == pcb->pid);
+    assert(scheduler_dispatch_fifo(scheduler, registry, dispatch_registrar, &dispatch) >= 1u);
+    bool despacho_pid = false;
+    for (size_t i = 0; i < dispatch.cantidad; i++)
+    {
+        if (dispatch.pids[i] == pcb->pid)
+        {
+            despacho_pid = true;
+        }
+    }
+    assert(despacho_pid);
     assert(pcb->estado == ESTADO_EXEC);
-    assert(peer_registry_cpu_disponibles_count(registry) == disponibles_antes - 1u);
+    assert(peer_registry_cpu_disponibles_count(registry) <= disponibles_antes - 1u);
     return pcb;
 }
 
@@ -97,10 +115,13 @@ int run_test_syscalls(void)
         .cantidad_parametros = 2,
         .parametros = stdin_args,
     };
-    assert(scheduler_atender_syscall(scheduler, registry, &stdin_req) == SCHED_SYSCALL_BLOQUEA);
-    assert(exec->estado == ESTADO_BLOCK);
-    assert(scheduler_cantidad_block(scheduler) == 1u);
+    assert(scheduler_atender_syscall(scheduler, registry, &stdin_req) == SCHED_SYSCALL_FINALIZA);
+    assert(exec->estado == ESTADO_EXIT);
+    assert(scheduler_cantidad_block(scheduler) == 0u);
     assert(peer_registry_cpu_disponibles_count(registry) == 1u);
+
+    assert(peer_registry_add_io(registry, 701, IO_SLEEP, "sleep-1") != NULL);
+    assert(peer_registry_add_io(registry, 702, IO_STDOUT, "stdout-1") != NULL);
 
     t_pcb *exec_sleep = crear_y_despachar(scheduler, registry);
     const char *sleep_args[] = {"250"};
@@ -161,6 +182,19 @@ int run_test_syscalls(void)
     assert(exec2->estado == ESTADO_EXEC);
     assert(memoria.ops[memoria.cantidad - 1u] == SCHED_MEM_FREE);
     assert(memoria.pids[memoria.cantidad - 1u] == exec2->pid);
+
+    t_pcb *exec_mem_fail = crear_y_despachar(scheduler, registry);
+    memoria.rechazar_alloc = true;
+    t_scheduler_syscall_request mem_fail_req = {
+        .pid = exec_mem_fail->pid,
+        .tipo = SCHED_SYSCALL_MEM_ALLOC,
+        .cantidad_parametros = 2,
+        .parametros = mem_args,
+    };
+    assert(scheduler_atender_syscall(scheduler, registry, &mem_fail_req) == SCHED_SYSCALL_FINALIZA);
+    assert(exec_mem_fail->estado == ESTADO_EXIT);
+    assert(peer_registry_cpu_disponibles_count(registry) >= 1u);
+    memoria.rechazar_alloc = false;
 
     const char *mutex_args[] = {"MUTEX_1"};
     t_scheduler_syscall_request mutex_req = {

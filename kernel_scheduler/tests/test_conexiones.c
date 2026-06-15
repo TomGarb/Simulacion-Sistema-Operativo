@@ -110,7 +110,7 @@ static char *leer_archivo_completo(const char *ruta)
 
 static void assert_log_contiene(const char *mensaje)
 {
-    char *contenido = leer_archivo_completo("KERNEL_SCHEDULER.log");
+    char *contenido = leer_archivo_completo("logs/KERNEL_SCHEDULER.log");
     assert(strstr(contenido, mensaje) != NULL);
     free(contenido);
 }

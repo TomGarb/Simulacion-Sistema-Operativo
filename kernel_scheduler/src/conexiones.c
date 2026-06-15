@@ -563,6 +563,7 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
 
         case OP_FIN_COMPACTACION:
             scheduler_compactacion_finalizar(runtime->scheduler);
+            scheduler_reintentar_desuspender(runtime->scheduler);
             if (logger != NULL)
             {
                 log_info(logger, "## Fin de compactación");
@@ -576,6 +577,8 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
             return true;
 
         case OP_MEMORIA_DISPONIBLE:
+            scheduler_reintentar_desuspender(runtime->scheduler);
+            replanificar_cpu(runtime);
             return true;
 
         default:

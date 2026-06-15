@@ -20,6 +20,7 @@ typedef struct
 typedef struct
 {
     t_mem_call llamadas[16];
+    bool rechazar_alloc;
     size_t cantidad;
 } t_mem_fake;
 
@@ -37,6 +38,10 @@ static bool registrar_memoria(t_scheduler_mem_op op, uint32_t pid, const char *p
     fake->llamadas[fake->cantidad].op = op;
     fake->llamadas[fake->cantidad].pid = pid;
     fake->cantidad++;
+    if (op == SCHED_MEM_ALLOC && fake->rechazar_alloc)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -133,6 +138,7 @@ int run_test_cleanup_finalization(void)
 
     t_io_scheduler *io_scheduler = io_scheduler_crear(scheduler, registry, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
     assert(io_scheduler != NULL);
+    assert(peer_registry_add_io(registry, 899, IO_SLEEP, "SLEEP_PENDING") != NULL);
     t_pcb *io_pid = crear_exec(scheduler, registry, 63);
     const char *sleep_args[1] = {"50"};
     t_scheduler_syscall_request sleep_req = {
@@ -153,6 +159,7 @@ int run_test_cleanup_finalization(void)
     assert(io_pid->estado == ESTADO_EXIT);
     assert(io_scheduler_pendientes(io_scheduler, IO_SLEEP) == 0u);
     assert(scheduler_cantidad_block(scheduler) == 0u);
+    assert(peer_registry_remove_io_by_fd(registry, 899));
 
     t_pcb *running_io_pid = crear_exec(scheduler, registry, 64);
     assert(peer_registry_add_io(registry, 900, IO_SLEEP, "SLEEP_A") != NULL);
@@ -174,6 +181,29 @@ int run_test_cleanup_finalization(void)
                                                     NULL));
     assert(running_io_pid->estado == ESTADO_EXIT);
     assert(peer_registry_io_disponibles_count(registry, IO_SLEEP) == 1u);
+
+    t_pcb *mem_fail_owner = crear_exec(scheduler, registry, 66);
+    const char *args_c[1];
+    t_scheduler_syscall_request lock_c = request_un_param(mem_fail_owner->pid, SCHED_SYSCALL_MUTEX_LOCK, "MUTEX_B", args_c);
+    assert(scheduler_atender_syscall_mutex(scheduler, registry, mutexes, &lock_c) == SCHED_SYSCALL_CONTINUA);
+    assert(mutex_table_owner(mutexes, "MUTEX_B") == mem_fail_owner->pid);
+    memoria.rechazar_alloc = true;
+    const char *mem_args[] = {"0", "64"};
+    t_scheduler_syscall_request mem_fail = {
+        .pid = mem_fail_owner->pid,
+        .tipo = SCHED_SYSCALL_MEM_ALLOC,
+        .cantidad_parametros = 2,
+        .parametros = mem_args,
+    };
+    assert(scheduler_atender_syscall_con_recursos(scheduler,
+                                                  registry,
+                                                  mutexes,
+                                                  io_scheduler,
+                                                  &mem_fail,
+                                                  NULL) == SCHED_SYSCALL_FINALIZA);
+    assert(mem_fail_owner->estado == ESTADO_EXIT);
+    assert(mutex_table_owner(mutexes, "MUTEX_B") == MUTEX_TABLE_SIN_OWNER);
+    memoria.rechazar_alloc = false;
 
     t_pcb *exit_pid = crear_exec(scheduler, registry, 65);
     t_scheduler_syscall_request exit_request = {

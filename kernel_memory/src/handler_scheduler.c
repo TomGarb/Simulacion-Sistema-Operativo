@@ -161,6 +161,18 @@ void handler_scheduler(int socket) {
                 enviar_resultado_memoria(socket, resultado);
                 break;
             }
+            case OP_SUSPENDER_PROCESO: {
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                log_info(logger, "## PID: %u - Proceso suspendido", pid);
+                enviar_resultado_memoria(socket, MEM_OK);
+                break;
+            }
+            case OP_DESUSPENDER_PROCESO: {
+                uint32_t pid = buffer_leer_uint32(paquete->buffer);
+                log_info(logger, "## PID: %u - Proceso des-suspendido", pid);
+                enviar_resultado_memoria(socket, MEM_OK);
+                break;
+            }
             case OP_MEMORIA_DISPONIBLE: {
                 uint32_t libre = administracion_memoria_espacio_libre();
                 t_buffer* resp_buf = buffer_crear(sizeof(uint32_t));

@@ -68,6 +68,8 @@ t_pcb *pcb_crear(uint32_t pid, const char *path, int prioridad)
     pcb->estado = ESTADO_NEW;
     pcb->cpu_id = -1;
     pcb->dispatch_generation = 0;
+    pcb->bloqueo_generation = 0;
+    pcb->suspendido_desde_ms = 0;
     pcb->desalojo_prioridad_pendiente = false;
 
     return pcb;

@@ -1,4 +1,5 @@
 #include "io_scheduler.h"
+#include "mutex_table.h"
 #include "scheduler_log.h"
 
 #include <commons/collections/list.h>
@@ -21,6 +22,7 @@ struct t_io_scheduler
     pthread_mutex_t mutex;
     t_scheduler_state *scheduler;
     t_peer_registry *registry;
+    t_mutex_table *mutex_table;
     t_list *pendientes[3];
     t_list *en_ejecucion;
     t_io_sender_sleep enviar_sleep;
@@ -216,6 +218,39 @@ void io_scheduler_destruir(t_io_scheduler *io_scheduler)
     free(io_scheduler);
 }
 
+void io_scheduler_set_mutex_table(t_io_scheduler *io_scheduler, t_mutex_table *mutex_table)
+{
+    if (io_scheduler == NULL)
+    {
+        return;
+    }
+
+    pthread_mutex_lock(&io_scheduler->mutex);
+    io_scheduler->mutex_table = mutex_table;
+    pthread_mutex_unlock(&io_scheduler->mutex);
+}
+
+static bool finalizar_por_error_memoria(t_io_scheduler *io_scheduler, uint32_t pid)
+{
+    if (io_scheduler == NULL)
+    {
+        return false;
+    }
+
+    if (io_scheduler->mutex_table != NULL)
+    {
+        return scheduler_finalizar_proceso_con_recursos(io_scheduler->scheduler,
+                                                        io_scheduler->registry,
+                                                        io_scheduler->mutex_table,
+                                                        io_scheduler,
+                                                        pid,
+                                                        "ERROR_MEMORIA",
+                                                        NULL);
+    }
+
+    return scheduler_finalizar_proceso(io_scheduler->scheduler, pid, "ERROR_MEMORIA");
+}
+
 bool io_scheduler_encolar_syscall(t_io_scheduler *io_scheduler, const t_scheduler_syscall_request *syscall)
 {
     if (io_scheduler == NULL)
@@ -314,9 +349,8 @@ size_t io_scheduler_despachar_disponibles(t_io_scheduler *io_scheduler, t_tipo_i
         if (!enviar_request(io_scheduler, request))
         {
             peer_registry_liberar_io_por_fd(io_scheduler->registry, reserva.fd);
-            pthread_mutex_lock(&io_scheduler->mutex);
-            list_add_in_index(io_scheduler->pendientes[indice], 0, request);
-            pthread_mutex_unlock(&io_scheduler->mutex);
+            finalizar_por_error_memoria(io_scheduler, request->pid);
+            free(request);
             break;
         }
 
@@ -376,6 +410,10 @@ bool io_scheduler_completar(t_io_scheduler *io_scheduler,
     if (ok)
     {
         ok = scheduler_desbloquear_proceso(io_scheduler->scheduler, pid);
+    }
+    else
+    {
+        finalizar_por_error_memoria(io_scheduler, pid);
     }
 
     peer_registry_liberar_io_por_fd(io_scheduler->registry, fd_io);

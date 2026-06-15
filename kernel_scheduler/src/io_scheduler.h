@@ -27,6 +27,7 @@ t_io_scheduler *io_scheduler_crear(t_scheduler_state *scheduler,
                                    t_io_memoria_escritura escribir_memoria,
                                    void *memoria_ctx);
 void io_scheduler_destruir(t_io_scheduler *io_scheduler);
+void io_scheduler_set_mutex_table(t_io_scheduler *io_scheduler, t_mutex_table *mutex_table);
 
 bool io_scheduler_encolar_syscall(t_io_scheduler *io_scheduler, const t_scheduler_syscall_request *request);
 size_t io_scheduler_despachar_disponibles(t_io_scheduler *io_scheduler, t_tipo_io_sched tipo);

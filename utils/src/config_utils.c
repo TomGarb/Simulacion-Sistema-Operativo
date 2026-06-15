@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdbool.h>
 #include <sys/stat.h>
 
 /* Crea el directorio de logs si no existe. */
@@ -10,15 +11,24 @@ static void crear_directorio_logs(void) {
     mkdir("logs", 0755);
 }
 
-/* Inicializa el logger del modulo con archivo en logs/<nombre>.log */
+/* Inicializa el logger del modulo con archivo en logs/<nombre>.log, salvo que se pase una ruta. */
 t_log *logger_crear(const char *nombre_modulo, const char *log_level) {
-    crear_directorio_logs();
+    if (nombre_modulo == NULL) {
+        return NULL;
+    }
 
     t_log_level level = log_level_from_string((char *) log_level);
+    bool usa_ruta = strchr(nombre_modulo, '/') != NULL;
+    if (!usa_ruta) {
+        crear_directorio_logs();
+    }
 
-    /* Path: "logs/<nombre_modulo>.log" */
-    char *archivo = malloc(strlen(nombre_modulo) + 11); /* "logs/" + ".log" + '\0' */
-    sprintf(archivo, "logs/%s.log", nombre_modulo);
+    size_t archivo_len = strlen(nombre_modulo) + (usa_ruta ? 5u : 10u);
+    char *archivo = malloc(archivo_len + 1u);
+    if (archivo == NULL) {
+        return NULL;
+    }
+    snprintf(archivo, archivo_len + 1u, "%s%s.log", usa_ruta ? "" : "logs/", nombre_modulo);
 
     t_log *logger = log_create(archivo, (char *) nombre_modulo, true, level);
     free(archivo);

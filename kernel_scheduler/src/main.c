@@ -123,6 +123,14 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
         return ok;
     }
 
+    if (op == SCHED_MEM_SUSPENDER_PROCESO || op == SCHED_MEM_DESUSPENDER_PROCESO)
+    {
+        pthread_mutex_lock(&mutex_kernel_memory);
+        bool ok = ejecutar_operacion_memoria_kernel(op, pid, 0u, 0u, NULL, 0u);
+        pthread_mutex_unlock(&mutex_kernel_memory);
+        return ok;
+    }
+
     t_op_code codigo = op == SCHED_MEM_CREAR_PROCESO ? OP_CREAR_PROCESO : OP_FINALIZAR_PROCESO;
     uint32_t len_path = path != NULL ? (uint32_t) strlen(path) : 0u;
     uint32_t size = sizeof(uint32_t) + (op == SCHED_MEM_CREAR_PROCESO ? sizeof(uint32_t) + len_path : 0u);
@@ -373,6 +381,7 @@ int main(int argc, char *argv[])
             liberar_configuracion();
             return EXIT_FAILURE;
         }
+        scheduler_configurar_suspension(scheduler_core, scheduler_config.SUSPENSION_TIMEOUT);
     }
     mutex_table_global = mutex_table_crear();
     io_scheduler_global = io_scheduler_crear(scheduler_core,
@@ -384,6 +393,7 @@ int main(int argc, char *argv[])
                                              leer_memoria_kernel,
                                              escribir_memoria_kernel,
                                              NULL);
+    io_scheduler_set_mutex_table(io_scheduler_global, mutex_table_global);
     if (scheduler_core == NULL || mutex_table_global == NULL || io_scheduler_global == NULL)
     {
         liberar_globals();

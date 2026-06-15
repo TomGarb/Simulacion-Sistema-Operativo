@@ -68,6 +68,8 @@ typedef struct
     uint32_t read_dir;
     uint32_t read_cantidad;
     const char *read_respuesta;
+    bool fail_read;
+    bool fail_write;
     size_t lecturas;
     size_t escrituras;
 } t_mem_io_fake;
@@ -79,6 +81,10 @@ static bool memoria_escribir(uint32_t pid, uint32_t direccion, const void *datos
     fake->write_dir = direccion;
     fake->write_cantidad = cantidad;
     fake->escrituras++;
+    if (fake->fail_write)
+    {
+        return false;
+    }
     snprintf(fake->write_data, sizeof(fake->write_data), "%.*s", (int) cantidad, (const char *) datos);
     return true;
 }
@@ -90,6 +96,11 @@ static bool memoria_leer(uint32_t pid, uint32_t direccion, uint32_t cantidad, ch
     fake->read_dir = direccion;
     fake->read_cantidad = cantidad;
     fake->lecturas++;
+    if (fake->fail_read)
+    {
+        *contenido_out = NULL;
+        return false;
+    }
     *contenido_out = strdup(fake->read_respuesta != NULL ? fake->read_respuesta : "");
     return *contenido_out != NULL;
 }
@@ -238,6 +249,24 @@ int run_test_io_scheduler(void)
     assert(strcmp(io.contenido[1], "hola") == 0);
     assert(io_scheduler_completar(io_scheduler, 93, stdout_pcb->pid, NULL, 0u, NULL));
     assert(stdout_pcb->estado == ESTADO_READY);
+
+    t_pcb *stdout_fail = crear_exec(scheduler, registry, 45);
+    memoria.fail_read = true;
+    t_scheduler_syscall_request stdout_fail_req = {.pid = stdout_fail->pid, .tipo = SCHED_SYSCALL_STDOUT, .cantidad_parametros = 2, .parametros = stdout_args};
+    assert(scheduler_atender_syscall_io(scheduler, registry, io_scheduler, &stdout_fail_req) == SCHED_SYSCALL_BLOQUEA);
+    assert(io_scheduler_despachar_disponibles(io_scheduler, IO_STDOUT) == 0u);
+    assert(stdout_fail->estado == ESTADO_EXIT);
+    assert(peer_registry_io_disponibles_count(registry, IO_STDOUT) == 1u);
+    memoria.fail_read = false;
+
+    t_pcb *stdin_fail = crear_exec(scheduler, registry, 46);
+    memoria.fail_write = true;
+    t_scheduler_syscall_request stdin_fail_req = {.pid = stdin_fail->pid, .tipo = SCHED_SYSCALL_STDIN, .cantidad_parametros = 2, .parametros = stdin_args};
+    assert(scheduler_atender_syscall_io(scheduler, registry, io_scheduler, &stdin_fail_req) == SCHED_SYSCALL_BLOQUEA);
+    assert(io_scheduler_despachar_disponibles(io_scheduler, IO_STDIN) == 1u);
+    assert(!io_scheduler_completar(io_scheduler, 92, stdin_fail->pid, "zzzzz", 5u, NULL));
+    assert(stdin_fail->estado == ESTADO_EXIT);
+    assert(peer_registry_io_disponibles_count(registry, IO_STDIN) == 1u);
 
     io_scheduler_destruir(io_scheduler);
     peer_registry_destroy(registry);

@@ -27,6 +27,8 @@ typedef struct
     t_estado_proceso estado;
     int cpu_id;
     uint32_t dispatch_generation;
+    uint32_t bloqueo_generation;
+    uint64_t suspendido_desde_ms;
     bool desalojo_prioridad_pendiente;
     t_list *mutexes_tomados;
 } t_pcb;
