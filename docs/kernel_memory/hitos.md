@@ -32,8 +32,8 @@
 - [x] Incorporación final de la recolección de MS: Kernel Memory responde `OP_OBTENER_STICKS` con `SEGMENT_MAX_SIZE` y la lista de Memory Sticks conectados.
 - [x] Definición funcional de `ALLOCATION_STRATEGY` y tabla de huecos libres para la asignación real a segmentos físicos.
 
-### Fuera de CP3
-- [ ] Interfaz operativa con módulo de `SWAP` para swap in / swap out provisto por Scheduler. Queda para entregas finales junto con suspensión/des-suspensión.
+### Resuelto para Entrega Final
+- [x] Interfaz operativa con módulo de `SWAP` para suspensión/des-suspensión provista por Scheduler.
 
 ---
 
@@ -57,10 +57,16 @@
 - ✅ Test de lectura/escritura real cruzando dos Memory Sticks mediante servidores fake por socket (`OP_ESCRIBIR_FISICO` / `OP_LEER_FISICO`).
 - ✅ Compilación limpia del módulo completo con `-Wall` sin warnings.
 
-### Pendiente (Entregas Finales)
-- [ ] Rutina de compactación (reordenar segmentos al inicio de la memoria tras el desalojo de CPUs, con `COMPACTION_DELAY`).
-- [ ] Suspensión / des-suspensión de procesos contra SWAP.
-- [ ] Notificación al Scheduler de memoria ampliada y de corrupción ante desconexión de un Memory Stick.
+### Entrega Final Implementada
+- [x] Rutina de compactación (reordenar segmentos al inicio de la memoria tras el desalojo de CPUs, con `COMPACTION_DELAY`).
+- [x] Suspensión / des-suspensión de procesos contra SWAP, con bloques asignados por segmento.
+- [x] Notificación al Scheduler de memoria ampliada y de corrupción ante desconexión de un Memory Stick.
+- [x] Propagación de `MEM_SEG_FAULT` al Scheduler para finalizar con motivo `SEG_FAULT`.
+
+### Validación Adicional
+- ✅ Tests unitarios de compactación preservando bytes y actualizando bases.
+- ✅ Tests unitarios de suspensión/des-suspensión contra SWAP fake.
+- ✅ Validación de configuración obligatoria (`SEGMENT_MAX_SIZE > 0`, `ALLOCATION_STRATEGY=BEST|WORST`).
 
 ---
 

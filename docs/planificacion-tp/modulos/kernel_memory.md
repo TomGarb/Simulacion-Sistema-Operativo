@@ -51,6 +51,7 @@ Administrar la memoria del sistema, los contextos de ejecucion, los scripts de p
 
 ## Configuracion obligatoria
 - `LOG_LEVEL`
+- `PUERTO_ESCUCHA`
 - `SEGMENT_MAX_SIZE`
 - `ALLOCATION_STRATEGY`
 - `INSTRUCTION_DELAY`
@@ -58,13 +59,13 @@ Administrar la memoria del sistema, los contextos de ejecucion, los scripts de p
 - `SCRIPTS_BASEPATH`
 
 ## Logs obligatorios
-- Conexion de CPU.
-- Conexion de Memory Stick.
-- Conexion de Kernel Scheduler.
-- Proceso creado.
-- Instruccion obtenida.
-- Segmento creado.
-- Lectura y escritura en espacio de usuario.
+- `## CPU <ID CPU> Conectada`
+- `## Memory Stick de <TAMAÑO> bytes Conectada`
+- `## Kernel Scheduler Conectado - FD del socket: <FD_DEL_SOCKET>`
+- `## PID: <PID> - Proceso Creado`
+- `## PID: <PID> - Obtener instrucción: <PC> - Instrucción: <INSTRUCCIÓN> <...ARGS>`
+- `## PID: <PID> - Segmento Creado <ID_SEGMENTO> - Tamaño: <TAMAÑO_SEGMENTO>`
+- `## PID: <PID> - <Escritura/Lectura> - Dir. Física: <DIRECCIÓN_FÍSICA> - Tamaño: <TAMAÑO>`
 
 ## Casos de error y borde
 - Script inexistente o fuera de `SCRIPTS_BASEPATH`.
@@ -89,4 +90,4 @@ Administrar la memoria del sistema, los contextos de ejecucion, los scripts de p
 - `Checkpoint 1`: conexion con scheduler, CPUs, sticks y swap.
 - `Checkpoint 2`: instrucciones reales, memoria mock, respuestas `OK` a lectura/escritura.
 - `Checkpoint 3`: memoria principal completa, lectura/escritura real y `memory_stick` real.
-- `Entrega final`: compactacion, suspension, des-suspension y swap integrados.
+- `Entrega final`: compactacion, suspension, des-suspension, swap, notificaciones al scheduler y corrupcion de memoria integrados.

@@ -15,9 +15,6 @@ static pthread_mutex_t mutex_kernel_memory = PTHREAD_MUTEX_INITIALIZER;
 static bool hay_pid_operacion_memoria_actual = false;
 static uint32_t pid_operacion_memoria_actual = 0u;
 
-#define RESULTADO_MEMORIA_OK 0u
-#define RESULTADO_MEMORIA_ERROR 3u
-
 static void log_scheduler_runtime(const char *mensaje, void *ctx)
 {
     (void) ctx;
@@ -56,14 +53,14 @@ static t_conexiones_runtime runtime_kernel_memory_desde_globals(void)
     };
 }
 
-static bool esperar_resultado_memoria_kernel(void)
+static t_scheduler_mem_result esperar_resultado_memoria_kernel(void)
 {
     while (true)
     {
         t_paquete *respuesta = recibir_paquete(fd_kernel_memory);
         if (respuesta == NULL)
         {
-            return false;
+            return SCHED_MEM_RESULT_ERROR;
         }
 
         if (respuesta->codigo_operacion == OP_RESULTADO_OPERACION_MEMORIA)
@@ -72,10 +69,12 @@ static bool esperar_resultado_memoria_kernel(void)
             {
                 respuesta->buffer->offset = 0;
             }
-            uint32_t resultado = respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
-                                 buffer_leer_uint32(respuesta->buffer) : RESULTADO_MEMORIA_ERROR;
+            t_scheduler_mem_result resultado =
+                respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
+                (t_scheduler_mem_result) buffer_leer_uint32(respuesta->buffer) :
+                SCHED_MEM_RESULT_ERROR;
             paquete_destruir(respuesta);
-            return resultado == RESULTADO_MEMORIA_OK;
+            return resultado;
         }
 
         bool corrupcion_memoria = respuesta->codigo_operacion == OP_CORRUPCION_MEMORIA;
@@ -84,26 +83,29 @@ static bool esperar_resultado_memoria_kernel(void)
         paquete_destruir(respuesta);
         if (!procesado || corrupcion_memoria)
         {
-            return false;
+            return SCHED_MEM_RESULT_ERROR;
         }
     }
 }
 
-static bool ejecutar_operacion_memoria_kernel(t_scheduler_mem_op op,
-                                              uint32_t pid,
-                                              uint32_t direccion_o_segmento,
-                                              uint32_t cantidad,
-                                              const void *datos,
-                                              uint32_t datos_size)
+static t_scheduler_mem_result ejecutar_operacion_memoria_kernel_resultado(t_scheduler_mem_op op,
+                                                                          uint32_t pid,
+                                                                          uint32_t direccion_o_segmento,
+                                                                          uint32_t cantidad,
+                                                                          const void *datos,
+                                                                          uint32_t datos_size)
 {
-    return memory_contract_enviar_operacion(fd_kernel_memory,
-                                            op,
-                                            pid,
-                                            direccion_o_segmento,
-                                            cantidad,
-                                            datos,
-                                            datos_size) &&
-           esperar_resultado_memoria_kernel();
+    if (!memory_contract_enviar_operacion(fd_kernel_memory,
+                                          op,
+                                          pid,
+                                          direccion_o_segmento,
+                                          cantidad,
+                                          datos,
+                                          datos_size))
+    {
+        return SCHED_MEM_RESULT_ERROR;
+    }
+    return esperar_resultado_memoria_kernel();
 }
 
 static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
@@ -117,7 +119,8 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
         pthread_mutex_lock(&mutex_kernel_memory);
         hay_pid_operacion_memoria_actual = true;
         pid_operacion_memoria_actual = pid;
-        bool ok = ejecutar_operacion_memoria_kernel(op, pid, segmento, tamanio, NULL, 0u);
+        bool ok = ejecutar_operacion_memoria_kernel_resultado(op, pid, segmento, tamanio, NULL, 0u) ==
+                  SCHED_MEM_RESULT_OK;
         hay_pid_operacion_memoria_actual = false;
         pthread_mutex_unlock(&mutex_kernel_memory);
         return ok;
@@ -126,7 +129,8 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
     if (op == SCHED_MEM_SUSPENDER_PROCESO || op == SCHED_MEM_DESUSPENDER_PROCESO)
     {
         pthread_mutex_lock(&mutex_kernel_memory);
-        bool ok = ejecutar_operacion_memoria_kernel(op, pid, 0u, 0u, NULL, 0u);
+        bool ok = ejecutar_operacion_memoria_kernel_resultado(op, pid, 0u, 0u, NULL, 0u) ==
+                  SCHED_MEM_RESULT_OK;
         pthread_mutex_unlock(&mutex_kernel_memory);
         return ok;
     }
@@ -153,12 +157,17 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
     pthread_mutex_lock(&mutex_kernel_memory);
     enviar_paquete(paquete, fd_kernel_memory);
     paquete_destruir(paquete);
-    bool ok = op != SCHED_MEM_CREAR_PROCESO || esperar_resultado_memoria_kernel();
+    bool ok = op != SCHED_MEM_CREAR_PROCESO ||
+              esperar_resultado_memoria_kernel() == SCHED_MEM_RESULT_OK;
     pthread_mutex_unlock(&mutex_kernel_memory);
     return ok;
 }
 
-static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx)
+static t_scheduler_mem_result leer_memoria_kernel(uint32_t pid,
+                                                  uint32_t direccion,
+                                                  uint32_t cantidad,
+                                                  char **contenido_out,
+                                                  void *ctx)
 {
     (void) ctx;
     if (contenido_out != NULL)
@@ -169,20 +178,21 @@ static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t canti
     hay_pid_operacion_memoria_actual = true;
     pid_operacion_memoria_actual = pid;
 
-    bool ok = memory_contract_enviar_operacion(fd_kernel_memory,
-                                               SCHED_MEM_READ,
-                                               pid,
-                                               direccion,
-                                               cantidad,
-                                               NULL,
-                                               0u);
+    t_scheduler_mem_result resultado = memory_contract_enviar_operacion(fd_kernel_memory,
+                                                                        SCHED_MEM_READ,
+                                                                        pid,
+                                                                        direccion,
+                                                                        cantidad,
+                                                                        NULL,
+                                                                        0u) ?
+                                       SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
     char *contenido = NULL;
-    while (ok)
+    while (resultado == SCHED_MEM_RESULT_OK)
     {
         t_paquete *respuesta = recibir_paquete(fd_kernel_memory);
         if (respuesta == NULL)
         {
-            ok = false;
+            resultado = SCHED_MEM_RESULT_ERROR;
             break;
         }
 
@@ -209,9 +219,9 @@ static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t canti
             {
                 respuesta->buffer->offset = 0;
             }
-            uint32_t resultado = respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
-                                 buffer_leer_uint32(respuesta->buffer) : RESULTADO_MEMORIA_ERROR;
-            ok = resultado == RESULTADO_MEMORIA_OK;
+            resultado = respuesta->buffer != NULL && respuesta->buffer->size >= sizeof(uint32_t) ?
+                        (t_scheduler_mem_result) buffer_leer_uint32(respuesta->buffer) :
+                        SCHED_MEM_RESULT_ERROR;
             paquete_destruir(respuesta);
             break;
         }
@@ -222,7 +232,7 @@ static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t canti
         paquete_destruir(respuesta);
         if (!procesado || corrupcion_memoria)
         {
-            ok = false;
+            resultado = SCHED_MEM_RESULT_ERROR;
             break;
         }
     }
@@ -231,26 +241,34 @@ static bool leer_memoria_kernel(uint32_t pid, uint32_t direccion, uint32_t canti
     pthread_mutex_unlock(&mutex_kernel_memory);
     if (contenido_out != NULL)
     {
-        *contenido_out = ok ? contenido : NULL;
-        ok = ok && *contenido_out != NULL;
+        *contenido_out = resultado == SCHED_MEM_RESULT_OK ? contenido : NULL;
+        if (resultado == SCHED_MEM_RESULT_OK && *contenido_out == NULL)
+        {
+            resultado = SCHED_MEM_RESULT_ERROR;
+        }
     }
     else
     {
         free(contenido);
     }
-    return ok;
+    return resultado;
 }
 
-static bool escribir_memoria_kernel(uint32_t pid, uint32_t direccion, const void *datos, uint32_t cantidad, void *ctx)
+static t_scheduler_mem_result escribir_memoria_kernel(uint32_t pid,
+                                                      uint32_t direccion,
+                                                      const void *datos,
+                                                      uint32_t cantidad,
+                                                      void *ctx)
 {
     (void) ctx;
     pthread_mutex_lock(&mutex_kernel_memory);
     hay_pid_operacion_memoria_actual = true;
     pid_operacion_memoria_actual = pid;
-    bool ok = ejecutar_operacion_memoria_kernel(SCHED_MEM_WRITE, pid, direccion, cantidad, datos, cantidad);
+    t_scheduler_mem_result resultado =
+        ejecutar_operacion_memoria_kernel_resultado(SCHED_MEM_WRITE, pid, direccion, cantidad, datos, cantidad);
     hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
-    return ok;
+    return resultado;
 }
 
 static t_scheduler_algoritmo algoritmo_scheduler_desde_config(void)

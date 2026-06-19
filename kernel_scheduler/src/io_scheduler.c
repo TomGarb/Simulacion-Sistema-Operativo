@@ -62,7 +62,11 @@ static bool noop_stdout(int fd_io, uint32_t pid, const char *contenido, uint32_t
     return true;
 }
 
-static bool noop_leer(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx)
+static t_scheduler_mem_result noop_leer(uint32_t pid,
+                                        uint32_t direccion,
+                                        uint32_t cantidad,
+                                        char **contenido_out,
+                                        void *ctx)
 {
     (void) pid;
     (void) direccion;
@@ -72,17 +76,21 @@ static bool noop_leer(uint32_t pid, uint32_t direccion, uint32_t cantidad, char 
     {
         *contenido_out = contenido;
     }
-    return contenido != NULL;
+    return contenido != NULL ? SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
 }
 
-static bool noop_escribir(uint32_t pid, uint32_t direccion, const void *datos, uint32_t cantidad, void *ctx)
+static t_scheduler_mem_result noop_escribir(uint32_t pid,
+                                            uint32_t direccion,
+                                            const void *datos,
+                                            uint32_t cantidad,
+                                            void *ctx)
 {
     (void) pid;
     (void) direccion;
     (void) datos;
     (void) cantidad;
     (void) ctx;
-    return true;
+    return SCHED_MEM_RESULT_OK;
 }
 
 static int indice_tipo(t_tipo_io_sched tipo)
@@ -230,13 +238,21 @@ void io_scheduler_set_mutex_table(t_io_scheduler *io_scheduler, t_mutex_table *m
     pthread_mutex_unlock(&io_scheduler->mutex);
 }
 
-static bool finalizar_por_error_memoria(t_io_scheduler *io_scheduler, uint32_t pid)
+static const char *motivo_error_memoria(t_scheduler_mem_result resultado)
+{
+    return resultado == SCHED_MEM_RESULT_SEG_FAULT ? "SEG_FAULT" : "ERROR_MEMORIA";
+}
+
+static bool finalizar_por_error_memoria(t_io_scheduler *io_scheduler,
+                                        uint32_t pid,
+                                        t_scheduler_mem_result resultado)
 {
     if (io_scheduler == NULL)
     {
         return false;
     }
 
+    const char *motivo = motivo_error_memoria(resultado);
     if (io_scheduler->mutex_table != NULL)
     {
         return scheduler_finalizar_proceso_con_recursos(io_scheduler->scheduler,
@@ -244,11 +260,11 @@ static bool finalizar_por_error_memoria(t_io_scheduler *io_scheduler, uint32_t p
                                                         io_scheduler->mutex_table,
                                                         io_scheduler,
                                                         pid,
-                                                        "ERROR_MEMORIA",
+                                                        motivo,
                                                         NULL);
     }
 
-    return scheduler_finalizar_proceso(io_scheduler->scheduler, pid, "ERROR_MEMORIA");
+    return scheduler_finalizar_proceso(io_scheduler->scheduler, pid, motivo);
 }
 
 bool io_scheduler_encolar_syscall(t_io_scheduler *io_scheduler, const t_scheduler_syscall_request *syscall)
@@ -272,36 +288,39 @@ bool io_scheduler_encolar_syscall(t_io_scheduler *io_scheduler, const t_schedule
     return true;
 }
 
-static bool enviar_request(t_io_scheduler *io_scheduler, t_io_request *request)
+static t_scheduler_mem_result enviar_request(t_io_scheduler *io_scheduler, t_io_request *request)
 {
     switch (request->tipo)
     {
         case IO_SLEEP:
-            return io_scheduler->enviar_sleep(request->fd_io, request->pid, request->milisegundos, io_scheduler->io_ctx);
+            return io_scheduler->enviar_sleep(request->fd_io, request->pid, request->milisegundos, io_scheduler->io_ctx) ?
+                   SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
         case IO_STDIN:
-            return io_scheduler->enviar_stdin(request->fd_io, request->pid, request->cantidad, io_scheduler->io_ctx);
+            return io_scheduler->enviar_stdin(request->fd_io, request->pid, request->cantidad, io_scheduler->io_ctx) ?
+                   SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
         case IO_STDOUT:
         {
             char *contenido = NULL;
-            bool ok = io_scheduler->leer_memoria(request->pid,
-                                                request->direccion,
-                                                request->cantidad,
-                                                &contenido,
-                                                io_scheduler->memoria_ctx);
-            if (ok)
+            t_scheduler_mem_result resultado = io_scheduler->leer_memoria(request->pid,
+                                                                         request->direccion,
+                                                                         request->cantidad,
+                                                                         &contenido,
+                                                                         io_scheduler->memoria_ctx);
+            if (resultado == SCHED_MEM_RESULT_OK)
             {
-                ok = io_scheduler->enviar_stdout(request->fd_io,
-                                                request->pid,
-                                                contenido != NULL ? contenido : "",
-                                                request->cantidad,
-                                                io_scheduler->io_ctx);
+                resultado = io_scheduler->enviar_stdout(request->fd_io,
+                                                       request->pid,
+                                                       contenido != NULL ? contenido : "",
+                                                       request->cantidad,
+                                                       io_scheduler->io_ctx) ?
+                            SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
             }
             free(contenido);
-            return ok;
+            return resultado;
         }
         case IO_UNKNOWN:
         default:
-            return false;
+            return SCHED_MEM_RESULT_ERROR;
     }
 }
 
@@ -346,10 +365,11 @@ size_t io_scheduler_despachar_disponibles(t_io_scheduler *io_scheduler, t_tipo_i
         }
 
         request->fd_io = reserva.fd;
-        if (!enviar_request(io_scheduler, request))
+        t_scheduler_mem_result resultado_envio = enviar_request(io_scheduler, request);
+        if (resultado_envio != SCHED_MEM_RESULT_OK)
         {
             peer_registry_liberar_io_por_fd(io_scheduler->registry, reserva.fd);
-            finalizar_por_error_memoria(io_scheduler, request->pid);
+            finalizar_por_error_memoria(io_scheduler, request->pid, resultado_envio);
             free(request);
             break;
         }
@@ -397,23 +417,24 @@ bool io_scheduler_completar(t_io_scheduler *io_scheduler,
         return false;
     }
 
-    bool ok = true;
+    t_scheduler_mem_result resultado_memoria = SCHED_MEM_RESULT_OK;
     if (request->tipo == IO_STDIN)
     {
-        ok = io_scheduler->escribir_memoria(pid,
-                                           request->direccion,
-                                           datos != NULL ? datos : "",
-                                           cantidad,
-                                           io_scheduler->memoria_ctx);
+        resultado_memoria = io_scheduler->escribir_memoria(pid,
+                                                           request->direccion,
+                                                           datos != NULL ? datos : "",
+                                                           cantidad,
+                                                           io_scheduler->memoria_ctx);
     }
 
+    bool ok = resultado_memoria == SCHED_MEM_RESULT_OK;
     if (ok)
     {
         ok = scheduler_desbloquear_proceso(io_scheduler->scheduler, pid);
     }
     else
     {
-        finalizar_por_error_memoria(io_scheduler, pid);
+        finalizar_por_error_memoria(io_scheduler, pid, resultado_memoria);
     }
 
     peer_registry_liberar_io_por_fd(io_scheduler->registry, fd_io);

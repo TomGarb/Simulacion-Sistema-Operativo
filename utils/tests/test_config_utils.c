@@ -76,6 +76,18 @@ int run_test_config_utils(void)
     unlink(logger_path);
     free(logger_path);
     free(logger_base);
+
+    t_log *logger_modulo = logger_crear("UTILS_TEST", "DEBUG");
+    assert(logger_modulo != NULL);
+    log_debug(logger_modulo, "mensaje en logs del modulo");
+    logger_destruir(logger_modulo);
+
+    assert_archivo_contiene("logs/UTILS_TEST.log", "mensaje en logs del modulo");
+    unlink("logs/UTILS_TEST.log");
+    rmdir("logs");
+
+    assert(logger_crear("UTILS_TEST_INVALIDO", "VERBOSE") == NULL);
+    assert(logger_crear("UTILS_TEST_NULL_LEVEL", NULL) == NULL);
     logger_destruir(NULL);
     return 0;
 }

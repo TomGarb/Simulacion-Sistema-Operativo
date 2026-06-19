@@ -5,10 +5,36 @@
 #include "handler_cpu.h"
 #include "handler_scheduler.h"
 #include "adm_memoria.h"
+#include "notificaciones_scheduler.h"
+#include "swap_admin.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+static void marcar_stick_control_desconectado(uint32_t stick_id, int socket_control) {
+    pthread_mutex_lock(&mutex_list_sticks);
+    for (int i = 0; i < list_size(list_sticks_conectados); i++) {
+        t_stick_km_info* stick = list_get(list_sticks_conectados, i);
+        if (stick->stick_id == stick_id && stick->fd_control == socket_control) {
+            stick->fd_control = -1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_list_sticks);
+}
+
+static void monitorear_memory_stick(uint32_t stick_id, int socket_control) {
+    t_paquete* paquete = NULL;
+    while ((paquete = recibir_paquete(socket_control)) != NULL) {
+        paquete_destruir(paquete);
+    }
+
+    marcar_stick_control_desconectado(stick_id, socket_control);
+    close(socket_control);
+    log_error(logger, "Memory Stick %u desconectado. Memoria corrupta", stick_id);
+    scheduler_notificar_corrupcion_memoria();
+}
 
 /* Identifica el modulo conectado y deriva su atencion. */
 static void* atender_cliente_nuevo(void* arg) {
@@ -27,7 +53,15 @@ static void* atender_cliente_nuevo(void* arg) {
     switch (modulo) {
         case MODULO_KERNEL_SCHEDULER:
             log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", socket_cliente);
+            pthread_mutex_lock(&mutex_envio_scheduler);
+            fd_kernel_scheduler = socket_cliente;
+            pthread_mutex_unlock(&mutex_envio_scheduler);
             handler_scheduler(socket_cliente);
+            pthread_mutex_lock(&mutex_envio_scheduler);
+            if (fd_kernel_scheduler == socket_cliente) {
+                fd_kernel_scheduler = -1;
+            }
+            pthread_mutex_unlock(&mutex_envio_scheduler);
             break;
         case MODULO_CPU: {
             t_paquete *id_paq = recibir_paquete(socket_cliente);
@@ -66,23 +100,33 @@ static void* atender_cliente_nuevo(void* arg) {
                 administracion_memoria_ampliar(tamanio);
 
                 log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
+                scheduler_notificar_memoria_disponible();
+                if (id_paq) paquete_destruir(id_paq);
+                monitorear_memory_stick(info->stick_id, socket_cliente);
+                return NULL;
             } else {
                 log_warning(logger, "Memory Stick no envio identificacion");
             }
             if (id_paq) paquete_destruir(id_paq);
+            close(socket_cliente);
             break;
         }
         case MODULO_SWAP: {
             t_paquete *id_paq = recibir_paquete(socket_cliente);
             if (id_paq && id_paq->codigo_operacion == OP_IDENTIFICACION) {
+                pthread_mutex_lock(&mutex_swap);
                 swap_block_size = buffer_leer_uint32(id_paq->buffer);
                 swap_total_size = buffer_leer_uint32(id_paq->buffer);
                 fd_swap = socket_cliente;
+                pthread_mutex_unlock(&mutex_swap);
+                swap_admin_configurar(swap_block_size, swap_total_size);
                 log_info(logger, "## SWAP Conectado (bloques: %u bytes, total: %u bytes)",
                          swap_block_size, swap_total_size);
             } else {
                 log_warning(logger, "SWAP no envio identificacion");
+                pthread_mutex_lock(&mutex_swap);
                 fd_swap = socket_cliente;
+                pthread_mutex_unlock(&mutex_swap);
             }
             if (id_paq) paquete_destruir(id_paq);
             break;

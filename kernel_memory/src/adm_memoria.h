@@ -54,4 +54,8 @@ t_resultado_memoria administracion_memoria_eliminar_segmento(uint32_t pid,
 /* Libera todos los segmentos de un Proceso, manteniendo su tabla vacia. */
 t_resultado_memoria administracion_memoria_liberar_segmentos_proceso(uint32_t pid);
 
+/* Compacta memoria principal moviendo todos los segmentos al principio del
+ * espacio fisico global y deja un unico hueco libre al final. */
+t_resultado_memoria administracion_memoria_compactar(void);
+
 #endif

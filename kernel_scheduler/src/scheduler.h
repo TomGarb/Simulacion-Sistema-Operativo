@@ -30,7 +30,8 @@ typedef enum
     SCHED_MEM_RESULT_OK = 0,
     SCHED_MEM_RESULT_OUT_OF_MEMORY = 1,
     SCHED_MEM_RESULT_REQUIERE_COMPACTACION = 2,
-    SCHED_MEM_RESULT_ERROR = 3
+    SCHED_MEM_RESULT_ERROR = 3,
+    SCHED_MEM_RESULT_SEG_FAULT = 4
 } t_scheduler_mem_result;
 
 typedef bool (*t_scheduler_mem_sender)(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx);

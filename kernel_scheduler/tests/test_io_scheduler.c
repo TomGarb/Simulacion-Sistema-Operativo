@@ -74,7 +74,11 @@ typedef struct
     size_t escrituras;
 } t_mem_io_fake;
 
-static bool memoria_escribir(uint32_t pid, uint32_t direccion, const void *datos, uint32_t cantidad, void *ctx)
+static t_scheduler_mem_result memoria_escribir(uint32_t pid,
+                                               uint32_t direccion,
+                                               const void *datos,
+                                               uint32_t cantidad,
+                                               void *ctx)
 {
     t_mem_io_fake *fake = ctx;
     fake->write_pid = pid;
@@ -83,13 +87,17 @@ static bool memoria_escribir(uint32_t pid, uint32_t direccion, const void *datos
     fake->escrituras++;
     if (fake->fail_write)
     {
-        return false;
+        return SCHED_MEM_RESULT_ERROR;
     }
     snprintf(fake->write_data, sizeof(fake->write_data), "%.*s", (int) cantidad, (const char *) datos);
-    return true;
+    return SCHED_MEM_RESULT_OK;
 }
 
-static bool memoria_leer(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx)
+static t_scheduler_mem_result memoria_leer(uint32_t pid,
+                                           uint32_t direccion,
+                                           uint32_t cantidad,
+                                           char **contenido_out,
+                                           void *ctx)
 {
     t_mem_io_fake *fake = ctx;
     fake->read_pid = pid;
@@ -99,10 +107,10 @@ static bool memoria_leer(uint32_t pid, uint32_t direccion, uint32_t cantidad, ch
     if (fake->fail_read)
     {
         *contenido_out = NULL;
-        return false;
+        return SCHED_MEM_RESULT_ERROR;
     }
     *contenido_out = strdup(fake->read_respuesta != NULL ? fake->read_respuesta : "");
-    return *contenido_out != NULL;
+    return *contenido_out != NULL ? SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
 }
 
 typedef struct

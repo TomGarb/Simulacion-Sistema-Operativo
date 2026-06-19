@@ -14,8 +14,16 @@ typedef struct t_io_scheduler t_io_scheduler;
 typedef bool (*t_io_sender_sleep)(int fd_io, uint32_t pid, uint32_t milisegundos, void *ctx);
 typedef bool (*t_io_sender_stdin)(int fd_io, uint32_t pid, uint32_t cantidad, void *ctx);
 typedef bool (*t_io_sender_stdout)(int fd_io, uint32_t pid, const char *contenido, uint32_t cantidad, void *ctx);
-typedef bool (*t_io_memoria_lectura)(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx);
-typedef bool (*t_io_memoria_escritura)(uint32_t pid, uint32_t direccion, const void *datos, uint32_t cantidad, void *ctx);
+typedef t_scheduler_mem_result (*t_io_memoria_lectura)(uint32_t pid,
+                                                       uint32_t direccion,
+                                                       uint32_t cantidad,
+                                                       char **contenido_out,
+                                                       void *ctx);
+typedef t_scheduler_mem_result (*t_io_memoria_escritura)(uint32_t pid,
+                                                         uint32_t direccion,
+                                                         const void *datos,
+                                                         uint32_t cantidad,
+                                                         void *ctx);
 
 t_io_scheduler *io_scheduler_crear(t_scheduler_state *scheduler,
                                    t_peer_registry *registry,

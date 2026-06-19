@@ -46,7 +46,8 @@ typedef enum {
     MEM_OK,
     MEM_OUT_OF_MEMORY,
     MEM_REQUIERE_COMPACTACION,
-    MEM_ERROR
+    MEM_ERROR,
+    MEM_SEG_FAULT
 } t_resultado_memoria;
 
 /* Tipo de IO soportada por el modulo IO. */

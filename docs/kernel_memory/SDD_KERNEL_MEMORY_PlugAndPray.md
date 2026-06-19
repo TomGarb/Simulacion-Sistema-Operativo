@@ -169,11 +169,27 @@ El Kernel Memory registra el tamaño, IP y puerto publicados por cada Memory Sti
 | `OP_ESCRIBIR_FISICO` | `[uint32 dir_local][uint32 tamanio][tamanio bytes]` | `[uint32 resultado]` |
 | `OP_LEER_FISICO` | `[uint32 dir_local][uint32 tamanio]` | `[tamanio bytes]` |
 
-### 5.6 Alcance CP3
+### 5.6 Compactación
 
-En CP3 la compactación todavía no se ejecuta. Cuando la memoria libre total alcanza pero está fragmentada, `OP_CREAR_SEGMENTO` responde `MEM_REQUIERE_COMPACTACION` y deja el caso preparado para la entrega final.
+Cuando `OP_CREAR_SEGMENTO` detecta que el espacio libre total alcanza pero no existe un hueco contiguo suficiente, Kernel Memory:
 
-La suspensión/des-suspensión contra SWAP también queda fuera de CP3. SWAP se identifica y reporta sus tamaños, pero Kernel Memory no mueve segmentos a SWAP en este checkpoint.
+1. Notifica al Scheduler con `OP_PEDIDO_COMPACTACION`.
+2. Espera `OP_CONFIRMAR_DESALOJO_COMPACTACION`.
+3. Lee los bytes de todos los segmentos ordenados por base actual.
+4. Espera `COMPACTION_DELAY`.
+5. Reescribe los segmentos desde la base global `0`, actualiza sus bases en las tablas y deja un único hueco libre al final.
+6. Notifica `OP_FIN_COMPACTACION` y reintenta la creación original del segmento.
+
+La compactación puede mover segmentos parcial o totalmente entre Memory Sticks porque opera sobre el espacio físico global y traduce cada tramo al stick local correspondiente.
+
+### 5.7 Suspensión y des-suspensión contra SWAP
+
+Kernel Memory administra los bloques libres de SWAP a partir de `swap_block_size` y `swap_total_size`, informados por el módulo SWAP al identificarse.
+
+- **Suspensión (`OP_SUSPENDER_PROCESO`)**: copia todos los segmentos del PID desde memoria principal hacia bloques de SWAP reservados por segmento. Un bloque nunca contiene datos de dos segmentos distintos. Recién después de confirmar la copia de todos los bloques, libera los segmentos de memoria principal y registra la metadata `PID -> segmentos -> bloques`.
+- **Des-suspensión (`OP_DESUSPENDER_PROCESO`)**: recrea la tabla de segmentos del PID en memoria principal, lee los bloques de SWAP, restaura los bytes y libera los bloques reservados. Si falla la reserva o la restauración, revierte los segmentos ya creados.
+- **Finalización (`OP_FINALIZAR_PROCESO`)**: libera tanto segmentos residentes en memoria principal como metadata/bloques de SWAP si el proceso estaba suspendido.
+- Si SWAP se desconecta o responde de forma inválida durante una operación, Kernel Memory invalida el socket y retorna `MEM_ERROR`.
 
 ---
 
@@ -184,25 +200,30 @@ La suspensión/des-suspensión contra SWAP también queda fuera de CP3. SWAP se 
 2. Manda tamaño y datos IP:Puerto donde escucha un servidor del MS.
 3. El servidor le otorga un `stick_id` secuencial y lo encola.
 4. Su tamaño amplía el espacio físico total y se incorpora como espacio libre al final del esquema de huecos (`administracion_memoria_ampliar`).
-5. Cuando un CPU lo solicita (`OP_OBTENER_STICKS`), KM envía primero `SEGMENT_MAX_SIZE` y luego el reporte consolidado con todos los MS para que la MMU pueda traducir direcciones lógicas y conformar el pool completo de memoria.
-
-> **`A DEFINIR` (etapa final):** la notificación al Kernel Scheduler de que se dispone de más memoria al conectarse un stick, y la notificación de corrupción ante su desconexión, quedan pendientes para las entregas finales.
+5. Notifica al Kernel Scheduler con `OP_MEMORIA_DISPONIBLE`.
+6. Cuando un CPU lo solicita (`OP_OBTENER_STICKS`), KM envía primero `SEGMENT_MAX_SIZE` y luego el reporte consolidado con todos los MS para que la MMU pueda traducir direcciones lógicas y conformar el pool completo de memoria.
+7. Si se detecta desconexión del socket de control u operación de un stick, se notifica `OP_CORRUPCION_MEMORIA` al Scheduler.
 
 ### 6.2 SWAP
 1. Un módulo particular se identifica de modo Cliente (SWAP).
 2. Reporta sus delimitaciones (`swap_block_size`, `swap_total_size`).
-3. El file descriptor del proceso SWAP reside en Kernel Memory para luego dirigir peticiones de Store/Load Page.
+3. Kernel Memory calcula la lista de bloques libres y conserva el file descriptor del proceso SWAP.
+4. Las operaciones de suspensión/des-suspensión usan `OP_ESCRIBIR_BLOQUE` y `OP_LEER_BLOQUE`, con bloques completos de tamaño `swap_block_size`.
 
 ---
 
 ## 7. Logs Obligatorios
 
 **Trazabilidad Principal:**
+- Conexión de CPU: `"## CPU <ID CPU> Conectada"`
+- Conexión de Memory Stick: `"## Memory Stick de <TAMAÑO> bytes Conectada"`
+- Conexión de Kernel Scheduler: `"## Kernel Scheduler Conectado - FD del socket: <FD_DEL_SOCKET>"`
 - Creación de procesos: `"## PID: <PID> - Proceso Creado"`
-- Envío de instrucciones: `"## PID: <PID> - Obtener instruccion: <PC> - Instruccion: <INSTR>"`
+- Envío de instrucciones: `"## PID: <PID> - Obtener instrucción: <PC> - Instrucción: <INSTRUCCIÓN> <...ARGS>"`
 - Creación de segmento: `"## PID: <PID> - Segmento Creado <ID_SEGMENTO> - Tamaño: <TAMAÑO_SEGMENTO>"`
 - Escritura / lectura en espacio de usuario: `"## PID: <PID> - <Escritura/Lectura> - Dir. Física: <DIRECCIÓN_FÍSICA> - Tamaño: <TAMAÑO>"`
-- Conexión de componentes (Scheduler, CPU, Sticks de X bytes, SWAP).
+
+Además se registran eventos operativos no obligatorios de compactación, suspensión y des-suspensión para facilitar auditoría.
 
 ---
 
@@ -211,7 +232,8 @@ La suspensión/des-suspensión contra SWAP también queda fuera de CP3. SWAP se 
 - **Lecturas Completas**: El script se vuelca entero en RAM al iniciar el proceso, para evitar accesos engorrosos de I/O a disco durante la obtención de instrucción en un delay en cada fetch de la CPU.
 - **Mutexes Individuales**: Se han establecido Mutex separados para: `mutex_dic_contextos`, `mutex_dic_archivos_scripts`, `mutex_dic_tablas_segmentos`, `mutex_list_huecos_libres` y `mutex_list_sticks` para permitir concurrencia de acceso alta sin lockear el Kernel entero.
 - **Separación por característica**: La administración de memoria física se encapsula en `administracion_memoria` (huecos, segmentos, Best/Worst Fit) y la traducción y reparto entre sticks en `traduccion_memoria`, manteniendo los handlers (`handler_scheduler`, `handler_cpu`) acotados al ruteo de operaciones.
-- **Compactación diferida**: Ante fragmentación externa (espacio libre total suficiente pero no contiguo), la creación de segmento responde `MEM_REQUIERE_COMPACTACION` en lugar de fallar, dejando preparado el contrato con el Scheduler para la implementación de la compactación en las entregas finales.
+- **Compactación coordinada**: Ante fragmentación externa, Kernel Memory pide desalojo al Scheduler, compacta con `COMPACTION_DELAY`, actualiza tablas y reintenta la operación original.
+- **SWAP administrado por Kernel Memory**: Kernel Memory mantiene bloques libres y metadata de segmentos suspendidos; SWAP solo lee/escribe bloques.
 
 ---
 
@@ -222,4 +244,4 @@ La suspensión/des-suspensión contra SWAP también queda fuera de CP3. SWAP se 
 | **CP1** | Conexión cliente-servidor para Kernel Scheduler, scripts parseados, provisión de pseudo-código. Conexión de SWAP al sistema base. |
 | **CP2** | Creación/finalización de procesos, serialización de contexto con tabla de segmentos hacia CPU, y *mocks* de lectura/escritura/segmento devolviendo `MEM_OK` con espacio libre fijo. |
 | **CP3** | Esquema de memoria principal completo (espacio físico global sobre los sticks), administración de espacio libre (huecos + Best/Worst Fit), creación/eliminación real de segmentos, y lectura/escritura reales sobre los Memory Sticks con traducción lógica → física y reparto entre sticks. |
-| **Entregas finales** | Compactación, suspensión/des-suspensión contra SWAP, notificación de memoria ampliada y de corrupción al Scheduler, y desconexión de Memory Sticks en vivo. |
+| **Entrega final** | Compactación coordinada con Scheduler, suspensión/des-suspensión contra SWAP, notificación de memoria ampliada y de corrupción al Scheduler, y desconexión de Memory Sticks en vivo. |

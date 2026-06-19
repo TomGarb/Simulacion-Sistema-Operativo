@@ -90,7 +90,7 @@ Cuando una unidad de CPU conectada le pida el contexto pero por algún motivo es
 **Decisión:** Cuando hay espacio libre total suficiente pero no contiguo, la creación de segmento responde `MEM_REQUIERE_COMPACTACION` en lugar de `MEM_OUT_OF_MEMORY`.
 
 **Justificación:**
-- Deja correctamente definido el contrato con el Scheduler desde ya, aunque la rutina de compactación se implemente en las entregas finales. No habrá que modificar el protocolo más adelante.
+- Dejó correctamente definido el contrato con el Scheduler desde CP3 y permitió implementar la rutina de compactación sin cambiar el protocolo.
 
 ### 5. Tabla de Segmentos como Fuente de Verdad
 
@@ -129,10 +129,11 @@ Cuando una unidad de CPU conectada le pida el contexto pero por algún motivo es
 
 ---
 
-## Decisiones Pendientes y Futuras Modificaciones (Entregas Finales)
+## Decisiones de Entrega Final
 
-1. ~~Falta definir en qué momento ocurre la compactación de las tablas de segmentos.~~ *Contrato resuelto en CP3 (`MEM_REQUIERE_COMPACTACION`); resta implementar la rutina de compactación.*
-2. ~~Algoritmia para la selección de bloque al asignar con base en `ALLOCATION_STRATEGY`.~~ *Resuelto en CP3 (Best/Worst Fit).*
-3. Gestión del Handshake en la desconexión / recambio de Memory Sticks en vivo, con notificación de corrupción al Scheduler.
-4. Notificación al Scheduler de memoria ampliada al conectarse un nuevo Memory Stick.
-5. Suspensión / des-suspensión de procesos contra el módulo SWAP (asignación de bloques por segmento).
+1. **Compactación coordinada:** cuando `OP_CREAR_SEGMENTO` devuelve internamente `MEM_REQUIERE_COMPACTACION`, Kernel Memory notifica `OP_PEDIDO_COMPACTACION`, espera `OP_CONFIRMAR_DESALOJO_COMPACTACION`, ejecuta la compactación, notifica `OP_FIN_COMPACTACION` y reintenta la creación del segmento.
+2. **Best/Worst Fit:** la selección de hueco queda validada por `ALLOCATION_STRATEGY`, que solo acepta `BEST` o `WORST`.
+3. **Memory Stick desconectado:** ante desconexión del canal de control o falla del canal operativo de un stick, Kernel Memory notifica `OP_CORRUPCION_MEMORIA` al Scheduler.
+4. **Memoria ampliada:** al conectarse un nuevo Memory Stick, Kernel Memory amplía huecos y notifica `OP_MEMORIA_DISPONIBLE`.
+5. **SWAP administrado en Kernel Memory:** los bloques libres y la metadata `PID -> segmento -> bloques` viven en Kernel Memory. SWAP solo persiste bloques completos y no decide asignaciones.
+6. **Segmentation Fault:** una traducción lógica fuera del límite del segmento retorna `MEM_SEG_FAULT`; Scheduler lo mapea al motivo de finalización `SEG_FAULT`.

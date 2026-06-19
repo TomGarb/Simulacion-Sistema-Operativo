@@ -21,8 +21,7 @@ typedef struct {
  *   desplazamiento = dir_logica % SEGMENT_MAX_SIZE
  *
  * Si el desplazamiento + tamanio supera el limite del segmento, retorna
- * MEM_ERROR (la traduccion corresponderia a un Segmentation Fault, que el
- * Kernel Scheduler resolvera finalizando el Proceso).
+ * MEM_SEG_FAULT.
  *
  * Si la direccion fisica abarca mas de un Memory Stick, divide el pedido y
  * consolida el resultado en un unico buffer. */
@@ -30,7 +29,7 @@ t_lectura_usuario traduccion_leer(uint32_t pid, uint32_t dir_logica, uint32_t ta
 
 /* Escribe 'tamanio' bytes de 'datos' a partir de la direccion logica del
  * Proceso 'pid'. Misma traduccion y validaciones que traduccion_leer().
- * Retorna MEM_OK, MEM_ERROR o MEM_OUT_OF_MEMORY. */
+ * Retorna MEM_OK, MEM_SEG_FAULT, MEM_ERROR o MEM_OUT_OF_MEMORY. */
 t_resultado_memoria traduccion_escribir(uint32_t pid, uint32_t dir_logica,
                                         uint32_t tamanio, void* datos);
 

@@ -1,10 +1,12 @@
 #include "adm_memoria.h"
 #include "globals.h"
 #include "configuracion.h"
+#include "traduccion.h"
 #include <commons/collections/list.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Comparador para mantener la lista de huecos ordenada por base ascendente. */
 static bool hueco_menor_base(void* a, void* b) {
@@ -17,6 +19,53 @@ static t_list* obtener_tabla_segmentos(uint32_t pid) {
     char str_pid[16];
     sprintf(str_pid, "%u", pid);
     return (t_list*) dictionary_get(dic_tablas_segmentos, str_pid);
+}
+
+static bool tabla_tiene_segmento(t_list* tabla, uint32_t id_segmento) {
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* segmento = list_get(tabla, i);
+        if (segmento->id == id_segmento) {
+            return true;
+        }
+    }
+    return false;
+}
+
+typedef struct {
+    t_segmento* segmento;
+    uint32_t    base_original;
+    uint32_t    base_nueva;
+    void*       datos;
+} t_movimiento_segmento;
+
+static t_list* movimientos_compactacion_actual = NULL;
+
+static bool movimiento_menor_base(void* a, void* b) {
+    return ((t_movimiento_segmento*) a)->base_original <
+           ((t_movimiento_segmento*) b)->base_original;
+}
+
+static void destruir_movimiento_segmento(t_movimiento_segmento* movimiento) {
+    if (movimiento == NULL) {
+        return;
+    }
+    free(movimiento->datos);
+    free(movimiento);
+}
+
+static void agregar_segmentos_a_compactacion(char* key, void* value) {
+    (void) key;
+    t_list* tabla = (t_list*) value;
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* segmento = list_get(tabla, i);
+        t_movimiento_segmento* movimiento = calloc(1, sizeof(t_movimiento_segmento));
+        if (movimiento == NULL) {
+            continue;
+        }
+        movimiento->segmento = segmento;
+        movimiento->base_original = segmento->base;
+        list_add(movimientos_compactacion_actual, movimiento);
+    }
 }
 
 uint32_t administracion_memoria_tamanio_total(void) {
@@ -122,6 +171,19 @@ t_resultado_memoria administracion_memoria_crear_segmento(uint32_t pid,
         return MEM_ERROR;
     }
 
+    pthread_mutex_lock(&mutex_dic_tablas_segmentos);
+    t_list* tabla = obtener_tabla_segmentos(pid);
+    if (tabla == NULL) {
+        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+        log_error(logger, "No existe tabla de segmentos para el PID %u", pid);
+        return MEM_ERROR;
+    }
+    if (tabla_tiene_segmento(tabla, id_segmento)) {
+        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+        log_error(logger, "El segmento %u del PID %u ya existe", id_segmento, pid);
+        return MEM_ERROR;
+    }
+
     /* Reserva del hueco. */
     pthread_mutex_lock(&mutex_list_huecos_libres);
 
@@ -134,6 +196,7 @@ t_resultado_memoria administracion_memoria_crear_segmento(uint32_t pid,
             libre += ((t_hueco*) list_get(list_huecos_libres, i))->tamanio;
         }
         pthread_mutex_unlock(&mutex_list_huecos_libres);
+        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
 
         return (libre >= tamanio) ? MEM_REQUIERE_COMPACTACION : MEM_OUT_OF_MEMORY;
     }
@@ -152,23 +215,20 @@ t_resultado_memoria administracion_memoria_crear_segmento(uint32_t pid,
     pthread_mutex_unlock(&mutex_list_huecos_libres);
 
     /* Alta en la tabla de segmentos global del Proceso. */
-    pthread_mutex_lock(&mutex_dic_tablas_segmentos);
-    t_list* tabla = obtener_tabla_segmentos(pid);
-    if (tabla == NULL) {
-        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
-        log_error(logger, "No existe tabla de segmentos para el PID %u", pid);
-        /* Devolvemos el espacio reservado para no perderlo. */
+    t_segmento* seg = malloc(sizeof(t_segmento));
+    if (seg == NULL) {
         pthread_mutex_lock(&mutex_list_huecos_libres);
         t_hueco* devuelto = malloc(sizeof(t_hueco));
-        devuelto->base    = base_asignada;
-        devuelto->tamanio = tamanio;
-        list_add(list_huecos_libres, devuelto);
-        list_sort(list_huecos_libres, hueco_menor_base);
+        if (devuelto != NULL) {
+            devuelto->base    = base_asignada;
+            devuelto->tamanio = tamanio;
+            list_add(list_huecos_libres, devuelto);
+            list_sort(list_huecos_libres, hueco_menor_base);
+        }
         pthread_mutex_unlock(&mutex_list_huecos_libres);
+        pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
         return MEM_ERROR;
     }
-
-    t_segmento* seg = malloc(sizeof(t_segmento));
     seg->id      = id_segmento;
     seg->base    = base_asignada;
     seg->tamanio = tamanio;
@@ -270,5 +330,75 @@ t_resultado_memoria administracion_memoria_liberar_segmentos_proceso(uint32_t pi
         list_destroy_and_destroy_elements(liberados, free);
     }
 
+    return MEM_OK;
+}
+
+static void limpiar_huecos_libres_sin_lock(void) {
+    list_clean_and_destroy_elements(list_huecos_libres, free);
+}
+
+t_resultado_memoria administracion_memoria_compactar(void) {
+    t_list* movimientos = list_create();
+    if (movimientos == NULL) {
+        return MEM_ERROR;
+    }
+
+    pthread_mutex_lock(&mutex_dic_tablas_segmentos);
+    movimientos_compactacion_actual = movimientos;
+    dictionary_iterator(dic_tablas_segmentos, agregar_segmentos_a_compactacion);
+    movimientos_compactacion_actual = NULL;
+    list_sort(movimientos, movimiento_menor_base);
+
+    uint32_t proxima_base = 0;
+    for (int i = 0; i < list_size(movimientos); i++) {
+        t_movimiento_segmento* movimiento = list_get(movimientos, i);
+        movimiento->base_nueva = proxima_base;
+        proxima_base += movimiento->segmento->tamanio;
+
+        movimiento->datos = malloc(movimiento->segmento->tamanio > 0 ?
+                                   movimiento->segmento->tamanio : 1);
+        if (movimiento->datos == NULL ||
+            traduccion_leer_fisico(movimiento->base_original,
+                                   movimiento->segmento->tamanio,
+                                   movimiento->datos) != MEM_OK) {
+            pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+            list_destroy_and_destroy_elements(movimientos, (void(*)(void*)) destruir_movimiento_segmento);
+            return MEM_ERROR;
+        }
+    }
+
+    usleep(memoria_config.COMPACTION_DELAY * 1000);
+
+    for (int i = 0; i < list_size(movimientos); i++) {
+        t_movimiento_segmento* movimiento = list_get(movimientos, i);
+        if (traduccion_escribir_fisico(movimiento->base_nueva,
+                                       movimiento->segmento->tamanio,
+                                       movimiento->datos) != MEM_OK) {
+            pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+            list_destroy_and_destroy_elements(movimientos, (void(*)(void*)) destruir_movimiento_segmento);
+            return MEM_ERROR;
+        }
+    }
+
+    for (int i = 0; i < list_size(movimientos); i++) {
+        t_movimiento_segmento* movimiento = list_get(movimientos, i);
+        movimiento->segmento->base = movimiento->base_nueva;
+    }
+    pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+
+    pthread_mutex_lock(&mutex_list_huecos_libres);
+    limpiar_huecos_libres_sin_lock();
+    uint32_t total = administracion_memoria_tamanio_total();
+    if (proxima_base < total) {
+        t_hueco* hueco = malloc(sizeof(t_hueco));
+        if (hueco != NULL) {
+            hueco->base = proxima_base;
+            hueco->tamanio = total - proxima_base;
+            list_add(list_huecos_libres, hueco);
+        }
+    }
+    pthread_mutex_unlock(&mutex_list_huecos_libres);
+
+    list_destroy_and_destroy_elements(movimientos, (void(*)(void*)) destruir_movimiento_segmento);
     return MEM_OK;
 }

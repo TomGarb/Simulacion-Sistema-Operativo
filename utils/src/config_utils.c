@@ -4,23 +4,32 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdbool.h>
+#include <errno.h>
 #include <sys/stat.h>
 
 /* Crea el directorio de logs si no existe. */
-static void crear_directorio_logs(void) {
-    mkdir("logs", 0755);
+static bool crear_directorio_logs(void) {
+    if (mkdir("logs", 0755) == -1 && errno != EEXIST) {
+        return false;
+    }
+
+    return true;
 }
 
 /* Inicializa el logger del modulo con archivo en logs/<nombre>.log, salvo que se pase una ruta. */
 t_log *logger_crear(const char *nombre_modulo, const char *log_level) {
-    if (nombre_modulo == NULL) {
+    if (nombre_modulo == NULL || log_level == NULL) {
         return NULL;
     }
 
     t_log_level level = log_level_from_string((char *) log_level);
+    if (level < LOG_LEVEL_TRACE || level > LOG_LEVEL_ERROR) {
+        return NULL;
+    }
+
     bool usa_ruta = strchr(nombre_modulo, '/') != NULL;
-    if (!usa_ruta) {
-        crear_directorio_logs();
+    if (!usa_ruta && !crear_directorio_logs()) {
+        return NULL;
     }
 
     size_t archivo_len = strlen(nombre_modulo) + (usa_ruta ? 5u : 10u);
