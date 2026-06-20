@@ -74,6 +74,12 @@ void ejecutar_set(t_instruccion *instr){
                   instr->cantidad_parametros);
         return;
     }
+    if (instr->cantidad_parametros > 2){
+        log_warning(logger,
+                    "SET: se esperaban 2 parámetros pero se recibieron %u — "
+                    "parámetros extra serán ignorados",
+                    instr->cantidad_parametros);
+    }
     const char *reg    = instr->parametros[0];
     uint32_t    valor  = parsear_uint32(instr->parametros[1]);
 

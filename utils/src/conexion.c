@@ -31,7 +31,7 @@ int crear_servidor(const char* puerto) {
         return -1;
     }
 
-    setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int));
+    setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int));
 
     if (bind(fd_escucha, server_info->ai_addr, server_info->ai_addrlen) == -1) {
         close(fd_escucha);

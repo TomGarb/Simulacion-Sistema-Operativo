@@ -247,8 +247,8 @@
 - **Decisión**:
   - **Algoritmo de split**: dado un par `(dir_fisica_global, tamanio)`, la CPU itera mientras queden bytes por procesar: (1) busca en `lista_sticks` el stick cuyo rango `[base_global, base_global + tamanio_stick)` contiene `dir_actual`; (2) calcula `dir_local = dir_actual - stick->base_global`; (3) calcula `bytes_en_stick = min(bytes_restantes, stick->tamanio - dir_local)`; (4) emite una sub-petición `OP_LEER_FISICO` o `OP_ESCRIBIR_FISICO` al stick con `(dir_local, bytes_en_stick)`; (5) avanza `dir_actual += bytes_en_stick`, decrementa `bytes_restantes`. El loop termina cuando `bytes_restantes == 0`.
   - **Protocolo CPU ↔ Memory Stick**:
-    - `OP_LEER_FISICO` (60) — request: `{uint32_t dir_local, uint32_t tamanio}`. Response: mismo opcode, payload de `tamanio` bytes leídos.
-    - `OP_ESCRIBIR_FISICO` (61) — request: `{uint32_t dir_local, uint32_t tamanio, tamanio bytes de datos}`. Response: mismo opcode, payload vacío (confirmación).
+    - `OP_LEER_FISICO` (60) — request: `{uint32_t dir_local, uint32_t tamanio}`. Response: `OP_LEER_FISICO_OK` (62), payload de `tamanio` bytes leídos.
+    - `OP_ESCRIBIR_FISICO` (61) — request: `{uint32_t dir_local, uint32_t tamanio, tamanio bytes de datos}`. Response: `OP_ESCRIBIR_FISICO_OK` (63), payload `{uint32_t resultado}` (MEM_OK=0 indica éxito).
   - **Interfaz pública**: `mmu_leer_fisico(dir_fisica_global, tamanio, datos_out)` y `mmu_escribir_fisico(dir_fisica_global, tamanio, datos)` encapsulan el split y presentan la operación como una lectura/escritura única al caller.
   - **`mmu_obtener_direccion_fisica`**: función que orquesta traducción lógica→física + validación SEG_FAULT en un solo paso, devolviendo la dirección física global `base_segmento + desplazamiento`. Reutiliza `mmu_translate`, `mmu_buscar_segmento` y `mmu_hay_segfault` internamente. Si hay SEG_FAULT, llama a `mmu_notificar_segfault` y retorna `false`.
   - **Orden de sub-peticiones**: secuencial, stick por stick, en orden ascendente de dirección física. No hay paralelismo entre sticks (un solo hilo de ejecución por CPU).
@@ -281,4 +281,16 @@
 - **Decisión**: MOV_IN y MOV_OUT operan con un tamaño igual al ancho del registro indicado como parámetro: 1 byte para AX/BX/CX/DX, 4 bytes para EAX/EBX/ECX/EDX/SI/DI/PC. Se expone `registro_tamanio(nombre)` en `contexto.h/c` (extensión de D-09) para que los ejecutores no dupliquen la lógica de mapeo nombre→tamaño. MOV_IN lee desde la dirección lógica en SI; MOV_OUT escribe en la dirección lógica en DI. En ambos casos la operación es atómica desde el punto de vista del caller: el split multi-stick (D-06) es transparente. El valor leído/escrito se logea como entero decimal sin signo (`%u`) en el log obligatorio del SDD §6.
 - **Justificación**: El enunciado dice "Lee el valor de memoria [...] y lo almacena en el Registro Datos" — el tamaño natural de la operación es el del registro destino/origen. La alternativa (siempre operar a 4 bytes) dejaría basura en registros de 1 byte o leería/escribiría de más. `registro_tamanio` centraliza la resolución evitando hardcodear tamaños en cada ejecutor.
 - **Impacto**: `cpu/src/contexto.h/c`, `cpu/src/execute.h/c`, `cpu/src/decode.c` (dispatch table).
+- **Estado**: Activa
+
+---
+
+### D-23 — Fix BUG-7: prevenir doble OP_DISPATCH post-compactación
+- **Fecha**: 20-06-2026
+- **Decisión**: Se corrige la causa raíz del doble OP_DISPATCH que ocurría cuando una syscall MEM_ALLOC disparaba compactación en Kernel Memory.
+  - **Causa raíz**: durante `esperar_resultado_memoria_kernel`, el handler de OP_FIN_COMPACTACION llamaba `replanificar_cpu` que re-despachaba el PID excluido (READY→EXEC, OP_DISPATCH #1). Luego, al retornar `SCHED_SYSCALL_CONTINUA`, `reanudar_syscall_continua` enviaba un segundo OP_DISPATCH (#2). La CPU consumía #1 en su outer loop y #2 era capturado por `check_interrupt` como opcode inesperado.
+  - **Fix scheduler** (`kernel_scheduler/src/conexiones.c`): en `conexiones_procesar_paquete_cpu`, antes de `scheduler_atender_syscall_con_recursos` se guarda la `dispatch_generation` del PCB. Después, si la generación cambió y el PCB está en EXEC (fue re-despachado durante compactación), se omite `reanudar_syscall_continua`.
+  - **Fix defensivo CPU** (`cpu/src/interrupt.c`): en `check_interrupt`, si el opcode recibido es OP_DISPATCH, se loguea a nivel DEBUG como "re-dispatch post-compactación descartado" en vez de ERROR. Otros opcodes inesperados mantienen el ERROR log.
+- **Justificación**: el doble dispatch es un efecto colateral del diseño donde compactación y MEM_ALLOC se procesan sincrónicamente en el mismo thread que atiende la CPU. El fix es mínimo y quirúrgico: solo se agrega una comparación de generación, sin cambiar el flujo principal.
+- **Impacto**: `kernel_scheduler/src/conexiones.c`, `cpu/src/interrupt.c`.
 - **Estado**: Activa

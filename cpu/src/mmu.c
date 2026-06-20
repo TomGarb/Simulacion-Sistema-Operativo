@@ -202,12 +202,12 @@ leer_de_stick(t_stick_info *stick, uint32_t dir_local,
         return false;
     }
 
-    if (resp->codigo_operacion != OP_LEER_FISICO)
+    if (resp->codigo_operacion != OP_LEER_FISICO_OK)
     {
         log_error(logger,
                   "Opcode inesperado de Memory Stick %u: %d "
-                  "(esperado OP_LEER_FISICO=%d)",
-                  stick->stick_id, resp->codigo_operacion, OP_LEER_FISICO);
+                  "(esperado OP_LEER_FISICO_OK=%d)",
+                  stick->stick_id, resp->codigo_operacion, OP_LEER_FISICO_OK);
         paquete_destruir(resp);
         return false;
     }
@@ -271,12 +271,12 @@ escribir_en_stick(t_stick_info *stick, uint32_t dir_local,
         return false;
     }
 
-    if (resp->codigo_operacion != OP_ESCRIBIR_FISICO)
+    if (resp->codigo_operacion != OP_ESCRIBIR_FISICO_OK)
     {
         log_error(logger,
                   "Opcode inesperado de Memory Stick %u: %d "
-                  "(esperado OP_ESCRIBIR_FISICO=%d)",
-                  stick->stick_id, resp->codigo_operacion, OP_ESCRIBIR_FISICO);
+                  "(esperado OP_ESCRIBIR_FISICO_OK=%d)",
+                  stick->stick_id, resp->codigo_operacion, OP_ESCRIBIR_FISICO_OK);
         paquete_destruir(resp);
         return false;
     }

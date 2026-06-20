@@ -12,8 +12,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define CPU_IDENTIFICACION_TIMEOUT_MS 150
-#define IO_IDENTIFICACION_TIMEOUT_MS 150
+#define CPU_IDENTIFICACION_TIMEOUT_MS 5000
+#define IO_IDENTIFICACION_TIMEOUT_MS 5000
 #define PEER_DESCONEXION_POLL_TIMEOUT_MS 100
 
 typedef enum
@@ -352,6 +352,17 @@ bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, 
             {
                 return false;
             }
+
+            /*
+             * Guardar dispatch_generation antes de procesar la syscall.
+             * Si durante el procesamiento ocurre compactación, el PID excluido
+             * es re-despachado por replanificar_cpu (dispatch_generation se
+             * incrementa). Comparando después evitamos enviar un OP_DISPATCH
+             * duplicado desde reanudar_syscall_continua (BUG-7).
+             */
+            t_pcb *pcb_pre = scheduler_buscar_pcb(runtime->scheduler, request.pid);
+            uint32_t gen_pre = pcb_pre != NULL ? pcb_pre->dispatch_generation : 0u;
+
             char *log_finalizacion = NULL;
             t_scheduler_syscall_resultado resultado = scheduler_atender_syscall_con_recursos(runtime->scheduler,
                                                                                             runtime->registry,
@@ -377,10 +388,17 @@ bool conexiones_procesar_paquete_cpu(t_conexiones_runtime *runtime, int fd_cpu, 
             {
                 despachar_io_de_syscall(runtime, request.tipo);
             }
-            if (resultado == SCHED_SYSCALL_CONTINUA && !reanudar_syscall_continua(runtime, fd_cpu, request.pid))
+            if (resultado == SCHED_SYSCALL_CONTINUA)
             {
-                liberar_parametros(parametros, request.cantidad_parametros);
-                return false;
+                t_pcb *pcb_post = scheduler_buscar_pcb(runtime->scheduler, request.pid);
+                bool ya_despachado = pcb_post != NULL &&
+                                     pcb_post->estado == ESTADO_EXEC &&
+                                     pcb_post->dispatch_generation != gen_pre;
+                if (!ya_despachado && !reanudar_syscall_continua(runtime, fd_cpu, request.pid))
+                {
+                    liberar_parametros(parametros, request.cantidad_parametros);
+                    return false;
+                }
             }
             if (resultado == SCHED_SYSCALL_CONTINUA || resultado == SCHED_SYSCALL_BLOQUEA || resultado == SCHED_SYSCALL_FINALIZA)
             {
@@ -723,7 +741,16 @@ static t_peer_registrado manejar_io(int fd_cliente)
 
     if (tipo == IO_UNKNOWN)
     {
-        log_warning(logger, "IO fd=%d sin identificacion de tipo; registrada como IO_UNKNOWN", fd_cliente);
+        log_error(logger,
+                  "IO fd=%d no envió identificación válida dentro del timeout — conexión rechazada",
+                  fd_cliente);
+        if (identificacion != NULL)
+        {
+            paquete_destruir(identificacion);
+        }
+        free(nombre);
+        close(fd_cliente);
+        return (t_peer_registrado) {0};
     }
 
     const char *nombre_tipo = nombre != NULL ? nombre : peer_registry_io_type_name(tipo);
