@@ -245,3 +245,5 @@ Además se registran eventos operativos no obligatorios de compactación, suspen
 | **CP2** | Creación/finalización de procesos, serialización de contexto con tabla de segmentos hacia CPU, y *mocks* de lectura/escritura/segmento devolviendo `MEM_OK` con espacio libre fijo. |
 | **CP3** | Esquema de memoria principal completo (espacio físico global sobre los sticks), administración de espacio libre (huecos + Best/Worst Fit), creación/eliminación real de segmentos, y lectura/escritura reales sobre los Memory Sticks con traducción lógica → física y reparto entre sticks. |
 | **Entrega final** | Compactación coordinada con Scheduler, suspensión/des-suspensión contra SWAP, notificación de memoria ampliada y de corrupción al Scheduler, y desconexión de Memory Sticks en vivo. |
+
+----------------
