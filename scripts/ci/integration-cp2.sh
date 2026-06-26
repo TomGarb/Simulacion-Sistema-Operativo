@@ -96,7 +96,7 @@ cat > "${SCRIPT_DIR}/init.pseudo" <<'EOF'
 SET AX 4
 SET BX 4
 SET SI 32
-SET DI 64
+SET DI 60
 MEM_ALLOC 0 64
 STDOUT SI AX
 STDIN DI BX
@@ -217,7 +217,7 @@ assert_log_contains "km-pid0-created" "${LOG_KM}" "PID: 0 - Proceso Creado"
 assert_log_contains "km-pid1-created" "${LOG_KM}" "PID: 1 - Proceso Creado"
 assert_log_contains "km-segment-created" "${LOG_KM}" "PID: 0 - Segmento Creado 0 - Tamaño: 64"
 assert_log_contains "km-read-mock" "${LOG_KM}" "PID: 0 - Lectura - Dir. Física: 32 - Tamaño: 4"
-assert_log_contains "km-write-mock" "${LOG_KM}" "PID: 0 - Escritura - Dir. Física: 64 - Tamaño: 4"
+assert_log_contains "km-write-mock" "${LOG_KM}" "PID: 0 - Escritura - Dir. Física: 60 - Tamaño: 4"
 assert_log_contains "cpu-fetch-pid0" "${LOG_CPU}" "FETCH - Program Counter"
 assert_log_contains "cpu-mem-alloc" "${LOG_CPU}" "Ejecutando: MEM_ALLOC"
 assert_log_contains "cpu-stdout" "${LOG_CPU}" "Ejecutando: STDOUT"

@@ -2067,7 +2067,7 @@ static int test_mmu_validar_acceso_segmento_inexistente(void){
         err = 1;
     }
 
-    /* Drenar OP_ACTUALIZAR_CONTEXTO (→ mem) y OP_PROCESO_FINALIZADO (→ sched) */
+    /* Drenar OP_ACTUALIZAR_CONTEXTO (→ mem) y OP_SEG_FAULT (→ sched) */
     t_paquete *pm = recibir_paquete(mem[1]);
     if (pm) paquete_destruir(pm);
     t_paquete *ps = recibir_paquete(sched[1]);
@@ -2245,7 +2245,7 @@ static void limpiar_lista_sticks_test(void){
 
 /*
  * stub_leer_fisico — hijo: recibe OP_LEER_FISICO{dir_local_esp, tam_esp},
- *   responde con OP_LEER_FISICO + tam_esp bytes del valor (little-endian).
+ *   responde con OP_LEER_FISICO_OK + tam_esp bytes del valor (little-endian).
  *   Termina con exit(0) si los parámetros coinciden; exit!=0 en error.
  */
 static void stub_leer_fisico(int peer, uint32_t dir_local_esp,
@@ -2264,7 +2264,7 @@ static void stub_leer_fisico(int peer, uint32_t dir_local_esp,
 
     t_buffer *rb = buffer_crear(tm);
     buffer_agregar(rb, &valor, tm);
-    t_paquete *resp = paquete_crear(OP_LEER_FISICO, rb);
+    t_paquete *resp = paquete_crear(OP_LEER_FISICO_OK, rb);
     enviar_paquete(resp, peer);
     paquete_destruir(resp);
     _exit(0);
@@ -2295,7 +2295,7 @@ static void stub_escribir_fisico(int peer, uint32_t dir_local_esp,
 
     t_buffer *rb = buffer_crear(sizeof(uint32_t));
     buffer_agregar_uint32(rb, 0u); /* MEM_OK */
-    t_paquete *resp = paquete_crear(OP_ESCRIBIR_FISICO, rb);
+    t_paquete *resp = paquete_crear(OP_ESCRIBIR_FISICO_OK, rb);
     enviar_paquete(resp, peer);
     paquete_destruir(resp);
     _exit(0);
@@ -2393,7 +2393,7 @@ static int test_execute_mov_in_registro_1byte(void){
         if (dl != 0 || tm != 1) _exit(76);
         t_buffer *rb = buffer_crear(1);
         buffer_agregar_uint8(rb, 0xAB);
-        t_paquete *resp = paquete_crear(OP_LEER_FISICO, rb);
+        t_paquete *resp = paquete_crear(OP_LEER_FISICO_OK, rb);
         enviar_paquete(resp, fds[1]);
         paquete_destruir(resp);
         _exit(0);
@@ -2526,7 +2526,7 @@ static void stub_copy_mem(int peer, uint32_t valor_origen){
 
     t_buffer *rb1 = buffer_crear(4);
     buffer_agregar(rb1, &valor_origen, 4);
-    t_paquete *resp1 = paquete_crear(OP_LEER_FISICO, rb1);
+    t_paquete *resp1 = paquete_crear(OP_LEER_FISICO_OK, rb1);
     enviar_paquete(resp1, peer);
     paquete_destruir(resp1);
 
@@ -2542,7 +2542,7 @@ static void stub_copy_mem(int peer, uint32_t valor_origen){
 
     t_buffer *rb2 = buffer_crear(sizeof(uint32_t));
     buffer_agregar_uint32(rb2, 0u);
-    t_paquete *resp2 = paquete_crear(OP_ESCRIBIR_FISICO, rb2);
+    t_paquete *resp2 = paquete_crear(OP_ESCRIBIR_FISICO_OK, rb2);
     enviar_paquete(resp2, peer);
     paquete_destruir(resp2);
     _exit(0);
@@ -2639,7 +2639,7 @@ static void stub_split_leer(int peer0, int peer1){
     uint8_t data0[2] = {0x01, 0x02};
     t_buffer *b0 = buffer_crear(2);
     buffer_agregar(b0, data0, 2);
-    t_paquete *rsp0 = paquete_crear(OP_LEER_FISICO, b0);
+    t_paquete *rsp0 = paquete_crear(OP_LEER_FISICO_OK, b0);
     enviar_paquete(rsp0, peer0);
     paquete_destruir(rsp0);
 
@@ -2653,7 +2653,7 @@ static void stub_split_leer(int peer0, int peer1){
     uint8_t data1[4] = {0x03, 0x04, 0x05, 0x06};
     t_buffer *b1 = buffer_crear(4);
     buffer_agregar(b1, data1, 4);
-    t_paquete *rsp1 = paquete_crear(OP_LEER_FISICO, b1);
+    t_paquete *rsp1 = paquete_crear(OP_LEER_FISICO_OK, b1);
     enviar_paquete(rsp1, peer1);
     paquete_destruir(rsp1);
     _exit(0);
@@ -2732,7 +2732,7 @@ static void stub_split_escribir(int peer0, int peer1){
     if (dl0 != 2 || tm0 != 2 || d0[0] != 0xAA || d0[1] != 0xBB) _exit(90);
     t_buffer *b0 = buffer_crear(sizeof(uint32_t));
     buffer_agregar_uint32(b0, 0u);
-    t_paquete *rsp0 = paquete_crear(OP_ESCRIBIR_FISICO, b0);
+    t_paquete *rsp0 = paquete_crear(OP_ESCRIBIR_FISICO_OK, b0);
     enviar_paquete(rsp0, peer0);
     paquete_destruir(rsp0);
 
@@ -2745,7 +2745,7 @@ static void stub_split_escribir(int peer0, int peer1){
     if (dl1 != 0 || tm1 != 2 || d1[0] != 0xCC || d1[1] != 0xDD) _exit(92);
     t_buffer *b1 = buffer_crear(sizeof(uint32_t));
     buffer_agregar_uint32(b1, 0u);
-    t_paquete *rsp1 = paquete_crear(OP_ESCRIBIR_FISICO, b1);
+    t_paquete *rsp1 = paquete_crear(OP_ESCRIBIR_FISICO_OK, b1);
     enviar_paquete(rsp1, peer1);
     paquete_destruir(rsp1);
     _exit(0);

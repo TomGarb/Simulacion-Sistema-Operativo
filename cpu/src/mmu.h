@@ -88,7 +88,7 @@ bool mmu_hay_segfault(uint32_t desplazamiento, uint32_t tamanio, t_segmento *seg
  * Efecto:
  *   1. log_error con los detalles del fault.
  *   2. actualizar_contexto(pid_actual, contexto_actual) — persiste sin incrementar PC.
- *   3. enviar_proceso_finalizado_segfault(pid_actual) — OP_PROCESO_FINALIZADO + FIN_SEG_FAULT.
+ *   3. enviar_proceso_finalizado_segfault(pid_actual) — OP_SEG_FAULT + FIN_SEG_FAULT.
  *   4. pc_modificado = true, debe_devolver_control = true.
  *
  * Accede a globals: pid_actual, contexto_actual, pc_modificado, debe_devolver_control.
