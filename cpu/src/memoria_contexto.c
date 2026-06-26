@@ -75,8 +75,8 @@ void actualizar_contexto(uint32_t pid, t_cpu_context *ctx){
 /*
  * obtener_contexto — ver contrato en memoria_contexto.h.
  *
- * Formato de respuesta: idéntico al wire de `actualizar_contexto` /
- * utils `buffer_agregar_contexto` (D-18, SSD_UTILS).
+ * Formato de respuesta: idéntico al wire de `actualizar_contexto` y al
+ * formato compartido de serializacion de contexto implementado en utils.
  */
 t_cpu_context *
 obtener_contexto(uint32_t pid){

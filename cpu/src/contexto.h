@@ -4,13 +4,9 @@
 /*
  * contexto.h — Definición del contexto de ejecución de la CPU.
  *
- * Decisiones aplicadas:
- *   D-04 — t_cpu_context agrupa registros + tabla de segmentos (lista dinámica).
- *   D-05 — tabla de segmentos como t_list* de t_segmento*.
- *
  * Tanto t_segmento como t_cpu_context son ESPECIFICADOS por el enunciado en
- * cuanto a qué campos deben existir y sus tipos. La representación interna
- * (A DEFINIR) está documentada en docs/cpu/decisiones.md §D-04 y §D-05.
+ * cuanto a qué campos deben existir y sus tipos. La tabla de segmentos se
+ * representa internamente como lista dinámica de t_segmento*.
  */
 
 #include <stdbool.h>
@@ -43,7 +39,7 @@ typedef struct {
  -   si  — dirección lógica de origen para operaciones de memoria.
  -   di  — dirección lógica de destino para operaciones de memoria.
  -
- - tabla_segmentos — lista dinámica de t_segmento* (D-05).
+ - tabla_segmentos — lista dinámica de t_segmento*.
  -   Propiedad: los elementos son heap-allocated; contexto_destruir los libera.
  */
 typedef struct {

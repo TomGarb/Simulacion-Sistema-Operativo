@@ -1,12 +1,12 @@
-# Plug & Pray - Configuración de Red para Pruebas en VM
+# Red para pruebas en VMs
 
-Este documento detalla la distribución de módulos en un entorno de red de Máquinas Virtuales (VM) y comandos rápidos para cambiar IPs usando `sed`.
+Distribucion sugerida de modulos en VMs y comandos rapidos para ajustar IPs usando `sed`.
 
 ---
 
-## 1. Configuración de Red
+## 1. Configuracion de red
 
-Asumiendo una arquitectura de red con 3 PCs / VMs virtuales:
+Arquitectura sugerida con 3 PCs o VMs:
 
 | Rol de la PC | Módulo(s) a Ejecutar | Ejemplo de IP de la VM |
 | :--- | :--- | :--- |
@@ -16,9 +16,9 @@ Asumiendo una arquitectura de red con 3 PCs / VMs virtuales:
 
 ---
 
-## 2. Compilación (En cada PC)
+## 2. Compilacion en cada PC
 
-Ejecuta desde la raíz del proyecto para compilar todo o limpiar el compilado viejo:
+Ejecutar desde la raiz del proyecto:
 
 ```bash
 # Limpiar binarios y objetos anteriores
@@ -30,9 +30,9 @@ make all
 
 ---
 
-## 3. Scripts de Reemplazo de IPs Rápido (`sed`)
+## 3. Reemplazo rapido de IPs con `sed`
 
-Para no editar cada archivo a mano, ejecuta los siguientes comandos según corresponda en cada máquina virtual antes de iniciar las pruebas:
+Ejecutar los comandos que correspondan en cada VM antes de iniciar las pruebas.
 
 ### **En PC1 (Coordinación - IP: 192.168.1.101)**
 Ejecutar en la raíz para que el Scheduler y la CPU apunten al módulo Kernel Memory en la PC2:

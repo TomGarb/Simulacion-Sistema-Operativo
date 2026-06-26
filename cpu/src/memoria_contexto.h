@@ -7,7 +7,7 @@
 /*
  * memoria_contexto.h — Persistencia del contexto de ejecución hacia Kernel Memory.
  *
- * Serializa según el formato de utils `buffer_agregar_contexto` (SSD_UTILS §5.3)
+ * Serializa según el formato compartido de contexto implementado en utils,
  * sin incluir `estructuras.h` (evita choque de `t_segmento` con contexto.h).
  */
 

@@ -1,8 +1,8 @@
-# Conexión a VMs con PuTTY
+# Conexion a VMs con PuTTY
 
-Para conectarte a las VMs desde Windows usando PuTTY:
+Guia minima para conectarse a las VMs desde Windows usando PuTTY.
 
-## 1. Configuración de PuTTY
+## 1. Configuracion de PuTTY
 
 En el panel principal "Host Name (or IP address)" coloca la IP de la VM a la que te quieras conectar:
 
@@ -20,14 +20,14 @@ Presiona **Open** para iniciar la sesión.
 
 ---
 
-## 2. Credenciales por Defecto
+## 2. Credenciales por defecto
 Una vez abierta la terminal, ingresa las credenciales de la cátedra:
 * **login as**: `utnso`
 * **password**: `utnso`
 
 ---
 
-## 3. Guardar Sesión (Recomendado)
+## 3. Guardar sesion
 Para no re-escribir las IPs cada vez:
 1. Coloca la IP en **Host Name**.
 2. En **Saved Sessions** escribe un nombre identificatorio (ej: `Scheduler`, `Memory`, `Stick`).

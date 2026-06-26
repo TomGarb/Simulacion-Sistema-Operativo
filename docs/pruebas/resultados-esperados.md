@@ -1,12 +1,12 @@
-# Resultados Esperados de las Pruebas Preliminares y de Integración (CI)
+# Resultados esperados de pruebas preliminares y CI
 
-Este documento describe el comportamiento detallado y los resultados esperados para cada una de las pruebas de la cátedra y los scripts de integración automatizada del CI, permitiendo verificar el correcto funcionamiento del TP a través de los logs y estados de los procesos.
+Comportamiento esperado para las pruebas de catedra y los scripts de integracion automatizada del repo. Usar este documento para contrastar logs y estados de procesos.
 
 ---
 
-## 1. Prueba 1: Planificación Preliminar
+## 1. Prueba 1: Planificacion preliminar
 
-* **Script Inicial:** [PLANI_PRE_0.prc](file:///c:/Users/GonzaloPontnau/OneDrive/Desktop/UTN/SO/TP_2026/plug-n-pray-pruebas/PLANI_PRE_0.prc)
+* **Script inicial:** `PLANI_PRE_0.prc` del repo `plug-n-pray-pruebas`.
 * **Parámetro Base:** `SUSPENSION_TIMEOUT = 25000` (alto, para evitar suspensión involuntaria inicial) o menor a `20000` si se quiere validar la suspensión de `PLANI_PRE_1`.
 
 ### Secuencia del Proceso Inicial (`PID 0` / `PLANI_PRE_0.prc`)
@@ -21,7 +21,7 @@ Este documento describe el comportamiento detallado y los resultados esperados p
 
 ---
 
-### Comportamiento según el Algoritmo de Planificación:
+### Comportamiento segun el algoritmo de planificacion
 
 #### **Caso A: FIFO (First In, First Out)**
 * Los procesos se ejecutan en el orden exacto en que ingresaron a la cola de `READY`:
@@ -65,9 +65,9 @@ Las prioridades (donde 1 es la más prioritaria, y 3 es la menos prioritaria) de
 
 ---
 
-## 2. Prueba 2: Memoria Preliminar
+## 2. Prueba 2: Memoria preliminar
 
-* **Script Inicial:** [MEMORIA_PRE_0.prc](file:///c:/Users/GonzaloPontnau/OneDrive/Desktop/UTN/SO/TP_2026/plug-n-pray-pruebas/MEMORIA_PRE_0.prc)
+* **Script inicial:** `MEMORIA_PRE_0.prc` del repo `plug-n-pray-pruebas`.
 * **Parámetro Base:** `SEGMENT_MAX_SIZE = 128` en `kernel_memory.config`, y al menos 1 `Memory Stick` de 256 bytes conectado.
 
 ### Secuencia del Proceso `PID 1` (`MEMORIA_PRE_3.prc`)
@@ -113,7 +113,7 @@ Las prioridades (donde 1 es la más prioritaria, y 3 es la menos prioritaria) de
 
 ---
 
-## 3. Pruebas de Integración de CI (`scripts/ci/`)
+## 3. Pruebas de integracion de CI (`scripts/ci/`)
 
 Estas pruebas son los escenarios oficiales automatizados que la cátedra utiliza para evaluar las entregas del TP a través del pipeline de integración.
 
@@ -123,11 +123,11 @@ Esta prueba corre con planificación **Round Robin** (`RR_QUANTUM=100`) y ejecut
 1. **Escritura y Lectura de Memoria:**
    * PID 0 reserva el segmento 0 (64 bytes).
    * Ejecuta `STDOUT` en dirección lógica 32 para leer 4 bytes.
-   * Ejecuta `STDIN` en dirección lógica 64 para escribir 4 bytes (enviando `"wxyz"` por consola).
+   * Ejecuta `STDIN` en direccion logica 60 para escribir 4 bytes (enviando `"wxyz"` por consola).
    * **Logs Esperados:**
      * `## PID: 0 - Segmento Creado 0 - Tamaño: 64`
      * `## PID: 0 - Lectura - Dir. Física: 32 - Tamaño: 4`
-     * `## PID: 0 - Escritura - Dir. Física: 64 - Tamaño: 4`
+     * `## PID: 0 - Escritura - Dir. Física: 60 - Tamaño: 4`
 2. **Mutex y Bloqueo:**
    * PID 0 crea y adquiere `LOCK_A`, ejecuta `SLEEP 20` y luego lo libera.
    * **Logs Esperados:**

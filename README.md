@@ -46,6 +46,10 @@ make ci-build
 make ci-smoke
 ```
 
+La documentacion operativa de pruebas esta centralizada en
+[`docs/pruebas`](docs/pruebas/README.md). Ahi estan los comandos manuales,
+resultados esperados, guias de VM y notas de ejecuciones preliminares.
+
 > [!NOTE]
 > El instalador de CI también deja disponible una librería `libcspecs.a`
 > mínima y fija dentro del entorno Ubuntu para satisfacer el contrato actual de

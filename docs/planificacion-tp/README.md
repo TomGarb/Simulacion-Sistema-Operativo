@@ -1,12 +1,14 @@
 # Planificacion del TP Plug & Pray
 
 ## Objetivo
-Este paquete documental fija la base de diseno del TP 1C2026 antes de escribir la implementacion real. El foco es definir responsabilidades, contratos entre modulos, criterios de calidad y una trazabilidad clara con los checkpoints oficiales.
+Este paquete documental resume la planificacion del TP 1C2026 a partir del enunciado. El foco es orientar responsabilidades, contratos entre modulos, criterios de calidad y una trazabilidad clara con los checkpoints oficiales.
+
+Estos documentos son una guia auxiliar: la fuente de verdad sigue siendo [`../EnunciadoTP.md`](../EnunciadoTP.md) y la validacion documentada en [`../pruebas/`](../pruebas/).
 
 ## Como usar esta documentacion
 1. Leer [`arquitectura-general.md`](./arquitectura-general.md) para entender el sistema completo.
 2. Leer [`contratos-integracion.md`](./contratos-integracion.md) antes de definir sockets, opcodes y serializacion.
-3. Tomar cada archivo de `modulos/` como fuente de verdad del comportamiento esperado de cada binario.
+3. Usar cada archivo de `modulos/` como resumen auxiliar del comportamiento esperado de cada binario.
 4. Mantener toda logica reutilizable en `utils/` y evitar duplicar conectividad, empaquetado, logging, config y estructuras comunes.
 
 ## Mapa de documentos
