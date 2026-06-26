@@ -1,5 +1,5 @@
 #include "conexion.h"
-
+#include <conexion.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -31,7 +31,7 @@ int crear_servidor(const char* puerto) {
         return -1;
     }
 
-    setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int));
+    setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int));
 
     if (bind(fd_escucha, server_info->ai_addr, server_info->ai_addrlen) == -1) {
         close(fd_escucha);
@@ -188,7 +188,21 @@ void enviar_paquete(t_paquete* paquete, int socket_fd) {
         memcpy(a_enviar + offset, paquete->buffer->stream, size);
     }
 
-    send(socket_fd, a_enviar, total, MSG_NOSIGNAL);
+    ssize_t enviados = send(socket_fd, a_enviar, total, MSG_NOSIGNAL);
+    size_t offset_envio = enviados > 0 ? (size_t) enviados : 0;
+    while (offset_envio < total) {
+        ssize_t intento = send(socket_fd,
+                               a_enviar + offset_envio,
+                               total - offset_envio,
+                               0);
+        if (intento <= 0) {
+            intento = write(socket_fd, a_enviar + offset_envio, total - offset_envio);
+        }
+        if (intento <= 0) {
+            break;
+        }
+        offset_envio += (size_t) intento;
+    }
     free(a_enviar);
 }
 

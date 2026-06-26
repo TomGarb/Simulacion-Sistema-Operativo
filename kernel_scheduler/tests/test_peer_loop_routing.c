@@ -85,7 +85,11 @@ static bool io_stdout_ok(int fd_io, uint32_t pid, const char *contenido, uint32_
     return true;
 }
 
-static bool memoria_escribir_io(uint32_t pid, uint32_t direccion, const void *datos, uint32_t cantidad, void *ctx)
+static t_scheduler_mem_result memoria_escribir_io(uint32_t pid,
+                                                  uint32_t direccion,
+                                                  const void *datos,
+                                                  uint32_t cantidad,
+                                                  void *ctx)
 {
     t_mem_io_fake *fake = ctx;
     fake->write_pid = pid;
@@ -93,10 +97,14 @@ static bool memoria_escribir_io(uint32_t pid, uint32_t direccion, const void *da
     fake->write_cantidad = cantidad;
     fake->escrituras++;
     snprintf(fake->write_data, sizeof(fake->write_data), "%.*s", (int) cantidad, (const char *) datos);
-    return true;
+    return SCHED_MEM_RESULT_OK;
 }
 
-static bool memoria_leer_io(uint32_t pid, uint32_t direccion, uint32_t cantidad, char **contenido_out, void *ctx)
+static t_scheduler_mem_result memoria_leer_io(uint32_t pid,
+                                              uint32_t direccion,
+                                              uint32_t cantidad,
+                                              char **contenido_out,
+                                              void *ctx)
 {
     t_mem_io_fake *fake = ctx;
     fake->read_pid = pid;
@@ -104,7 +112,7 @@ static bool memoria_leer_io(uint32_t pid, uint32_t direccion, uint32_t cantidad,
     fake->read_cantidad = cantidad;
     fake->lecturas++;
     *contenido_out = strdup("peer");
-    return *contenido_out != NULL;
+    return *contenido_out != NULL ? SCHED_MEM_RESULT_OK : SCHED_MEM_RESULT_ERROR;
 }
 
 static t_paquete *paquete_syscall(uint32_t pid, t_scheduler_syscall_tipo tipo, const char **params, uint32_t cantidad)

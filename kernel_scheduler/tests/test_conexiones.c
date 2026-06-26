@@ -41,11 +41,6 @@ static bool socket_tiene_datos(int fd, int timeout_ms)
     return ready > 0;
 }
 
-static void assert_socket_sin_datos(int fd, int timeout_ms)
-{
-    assert(!socket_tiene_datos(fd, timeout_ms));
-}
-
 static void assert_socket_cerrado_por_peer(int fd, int timeout_ms)
 {
     char byte = '\0';
@@ -110,7 +105,7 @@ static char *leer_archivo_completo(const char *ruta)
 
 static void assert_log_contiene(const char *mensaje)
 {
-    char *contenido = leer_archivo_completo("KERNEL_SCHEDULER.log");
+    char *contenido = leer_archivo_completo("logs/KERNEL_SCHEDULER.log");
     assert(strstr(contenido, mensaje) != NULL);
     free(contenido);
 }
@@ -200,6 +195,15 @@ static void enviar_tipo_io(int fd, const char *tipo)
     paquete_destruir(paquete);
 }
 
+static void enviar_cpu_id(int fd, const char *cpu_id)
+{
+    t_buffer *buffer = buffer_crear(sizeof(uint32_t) + (uint32_t) strlen(cpu_id));
+    buffer_agregar_string(buffer, (uint32_t) strlen(cpu_id), (char *) cpu_id);
+    t_paquete *paquete = paquete_crear(OP_IDENTIFICACION, buffer);
+    enviar_paquete(paquete, fd);
+    paquete_destruir(paquete);
+}
+
 int run_test_conexiones(void)
 {
     char memory_ok_port[16];
@@ -253,24 +257,28 @@ int run_test_conexiones(void)
     esperar_servidor_listo();
 
     int cpu_fd = conectar_peer(listen_port, MODULO_CPU);
-    assert_socket_sin_datos(cpu_fd, 250);
+    enviar_cpu_id(cpu_fd, "0");
     int io_fd = conectar_peer(listen_port, MODULO_IO);
     enviar_tipo_io(io_fd, "STDOUT");
-    int io_unknown_fd = conectar_peer(listen_port, MODULO_IO);
+    int io_invalid_fd = conectar_peer(listen_port, MODULO_IO);
+    enviar_tipo_io(io_invalid_fd, "BOGUS");
 
     int unknown_fd = conectar_peer(listen_port, MODULO_SWAP);
 
-    usleep(500 * 1000);
-    assert(peer_registry_cpu_count(peer_registry) == 1u);
-    assert(peer_registry_io_count(peer_registry, IO_STDOUT) == 1u);
-    assert(peer_registry_io_count(peer_registry, IO_UNKNOWN) == 1u);
+    t_registry_counts_esperados peers_validos = {
+        .cpus = 1u,
+        .ios_stdout = 1u,
+        .ios_unknown = 0u,
+    };
+    esperar_hasta_que(registry_counts_coinciden, &peers_validos, 1000);
     assert_log_contiene("## CPU ");
     assert_log_contiene(" Conectada");
+    assert_socket_cerrado_por_peer(io_invalid_fd, 1000);
     assert_socket_cerrado_por_peer(unknown_fd, 250);
 
     close(cpu_fd);
     close(io_fd);
-    close(io_unknown_fd);
+    close(io_invalid_fd);
 
     t_registry_counts_esperados sin_peers = {
         .cpus = 0u,

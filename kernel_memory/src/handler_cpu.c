@@ -1,15 +1,60 @@
-#include "./handler_cpu.h"
-#include "./globals.h"
-#include "../../utils/src/conexion.h"
-#include "../../utils/src/estructuras.h"
-#include "./configuracion.h"
+#include "handler_cpu.h"
+#include "globals.h"
+#include "conexion.h"
+#include "estructuras.h"
+#include "configuracion.h"
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * notificar_sticks_nuevos — envía OP_NUEVO_STICK al CPU por cada Memory Stick
+ *                           conectado desde la última vez que se verificó (D-03).
+ *
+ * Compara ultimo_stick_conocido con el tamaño actual de list_sticks_conectados.
+ * Por cada stick nuevo, serializa {stick_id, tamanio, ip, puerto} y lo envía
+ * al socket del CPU. Solo el thread handler del CPU llama a esta función,
+ * por lo que no hay writes concurrentes en el socket.
+ */
+static void notificar_sticks_nuevos(int socket, uint32_t *ultimo_stick_conocido)
+{
+    pthread_mutex_lock(&mutex_list_sticks);
+    uint32_t cantidad_actual = (uint32_t) list_size(list_sticks_conectados);
+
+    for (uint32_t i = *ultimo_stick_conocido; i < cantidad_actual; i++)
+    {
+        t_stick_km_info *s = list_get(list_sticks_conectados, i);
+
+        uint32_t buf_size = sizeof(uint32_t) * 2
+                          + sizeof(uint32_t) + strlen(s->ip)
+                          + sizeof(uint32_t) + strlen(s->puerto);
+
+        t_buffer *buf = buffer_crear(buf_size);
+        buffer_agregar_uint32(buf, s->stick_id);
+        buffer_agregar_uint32(buf, s->tamanio);
+        buffer_agregar_string(buf, strlen(s->ip), s->ip);
+        buffer_agregar_string(buf, strlen(s->puerto), s->puerto);
+
+        t_paquete *paq = paquete_crear(OP_NUEVO_STICK, buf);
+        enviar_paquete(paq, socket);
+        paquete_destruir(paq);
+
+        log_debug(logger,
+                  "OP_NUEVO_STICK enviado a CPU (fd=%d) — stick_id=%u, tamaño=%u",
+                  socket, s->stick_id, s->tamanio);
+    }
+
+    *ultimo_stick_conocido = cantidad_actual;
+    pthread_mutex_unlock(&mutex_list_sticks);
+}
+
 /* Atiende pedidos de una CPU conectada. */
 void handler_cpu(int socket) {
+    pthread_mutex_lock(&mutex_list_sticks);
+    uint32_t ultimo_stick_conocido = (uint32_t) list_size(list_sticks_conectados);
+    pthread_mutex_unlock(&mutex_list_sticks);
+
     while (1) {
         t_paquete* paquete = recibir_paquete(socket);
         if (paquete == NULL) {
@@ -17,6 +62,8 @@ void handler_cpu(int socket) {
             close(socket);
             break;
         }
+
+        notificar_sticks_nuevos(socket, &ultimo_stick_conocido);
 
         switch (paquete->codigo_operacion) {
             case OP_OBTENER_CONTEXTO: {
@@ -116,7 +163,7 @@ void handler_cpu(int socket) {
                 pthread_mutex_lock(&mutex_list_sticks);
                 uint32_t cantidad = (uint32_t)list_size(list_sticks_conectados);
 
-                uint32_t buf_size = sizeof(uint32_t);
+                uint32_t buf_size = sizeof(uint32_t) * 2;
                 for (int i = 0; i < (int)cantidad; i++) {
                     t_stick_km_info *s = list_get(list_sticks_conectados, i);
                     buf_size += sizeof(uint32_t) * 2
@@ -125,6 +172,7 @@ void handler_cpu(int socket) {
                 }
 
                 t_buffer *resp_buf = buffer_crear(buf_size);
+                buffer_agregar_uint32(resp_buf, memoria_config.SEGMENT_MAX_SIZE);
                 buffer_agregar_uint32(resp_buf, cantidad);
                 for (int i = 0; i < (int)cantidad; i++) {
                     t_stick_km_info *s = list_get(list_sticks_conectados, i);

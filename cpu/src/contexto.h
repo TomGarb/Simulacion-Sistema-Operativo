@@ -116,4 +116,20 @@ bool registro_leer(t_cpu_context *ctx, const char *nombre, uint32_t *valor_out);
  */
 bool registro_escribir(t_cpu_context *ctx, const char *nombre, uint32_t valor);
 
+/* 
+ * registro_tamanio — retorna el tamaño en bytes de un registro por nombre.
+ *
+ * Recibe:
+ *   nombre — nombre del registro en mayúsculas (ej: "AX", "EAX").
+ *
+ * Retorna: 1 para AX/BX/CX/DX; 4 para PC/EAX/EBX/ECX/EDX/SI/DI;
+ *          0 si el nombre no corresponde a ningún registro.
+ *
+ * Uso principal: MOV_IN/MOV_OUT necesitan saber cuántos bytes leer/escribir
+ *                en memoria según el registro destino/origen.
+ *
+ * DECISIÓN D-09.
+ */
+uint32_t registro_tamanio(const char *nombre);
+
 #endif /* CONTEXTO_H_ */

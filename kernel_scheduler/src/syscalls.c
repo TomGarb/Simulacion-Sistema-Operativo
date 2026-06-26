@@ -51,6 +51,30 @@ static t_scheduler_syscall_resultado bloquear_por_syscall(t_scheduler_state *sch
     return SCHED_SYSCALL_BLOQUEA;
 }
 
+static t_tipo_io_sched tipo_io_para_syscall(t_scheduler_syscall_tipo tipo)
+{
+    switch (tipo)
+    {
+        case SCHED_SYSCALL_STDIN: return IO_STDIN;
+        case SCHED_SYSCALL_STDOUT: return IO_STDOUT;
+        case SCHED_SYSCALL_SLEEP: return IO_SLEEP;
+        default: return IO_UNKNOWN;
+    }
+}
+
+static t_scheduler_syscall_resultado finalizar_liberando_cpu(t_scheduler_state *scheduler,
+                                                             t_peer_registry *registry,
+                                                             uint32_t pid,
+                                                             const char *motivo)
+{
+    if (registry != NULL)
+    {
+        peer_registry_liberar_cpu_por_pid(registry, pid);
+    }
+    return scheduler_finalizar_proceso(scheduler, pid, motivo) ?
+           SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
+}
+
 static t_scheduler_syscall_resultado atender_init_proc(t_scheduler_state *scheduler,
                                                        const t_scheduler_syscall_request *request)
 {
@@ -178,6 +202,7 @@ static t_scheduler_syscall_resultado atender_mutex(t_scheduler_state *scheduler,
 }
 
 static t_scheduler_syscall_resultado atender_mem_mock(t_scheduler_state *scheduler,
+                                                      t_peer_registry *registry,
                                                       const t_scheduler_syscall_request *request)
 {
     if (request == NULL)
@@ -196,12 +221,60 @@ static t_scheduler_syscall_resultado atender_mem_mock(t_scheduler_state *schedul
     {
         snprintf(payload, sizeof(payload), "%s:%s", request->parametros[0], request->parametros[1]);
         return scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_ALLOC, request->pid, payload) ?
-               SCHED_SYSCALL_CONTINUA : SCHED_SYSCALL_ERROR;
+               SCHED_SYSCALL_CONTINUA :
+               finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_MEMORIA");
     }
 
     snprintf(payload, sizeof(payload), "%s", request->parametros[0]);
     return scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_FREE, request->pid, payload) ?
-           SCHED_SYSCALL_CONTINUA : SCHED_SYSCALL_ERROR;
+           SCHED_SYSCALL_CONTINUA :
+           finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_MEMORIA");
+}
+
+static t_scheduler_syscall_resultado atender_mem_con_recursos(t_scheduler_state *scheduler,
+                                                              t_peer_registry *registry,
+                                                              t_mutex_table *mutex_table,
+                                                              t_io_scheduler *io_scheduler,
+                                                              const t_scheduler_syscall_request *request,
+                                                              char **log_finalizacion_out)
+{
+    if (request == NULL)
+    {
+        return SCHED_SYSCALL_ERROR;
+    }
+
+    if ((request->tipo == SCHED_SYSCALL_MEM_ALLOC && !request_tiene_parametros(request, 2u)) ||
+        (request->tipo == SCHED_SYSCALL_MEM_FREE && !request_tiene_parametros(request, 1u)))
+    {
+        return SCHED_SYSCALL_ERROR;
+    }
+
+    char payload[64];
+    bool ok = false;
+    if (request->tipo == SCHED_SYSCALL_MEM_ALLOC)
+    {
+        snprintf(payload, sizeof(payload), "%s:%s", request->parametros[0], request->parametros[1]);
+        ok = scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_ALLOC, request->pid, payload);
+    }
+    else
+    {
+        snprintf(payload, sizeof(payload), "%s", request->parametros[0]);
+        ok = scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_FREE, request->pid, payload);
+    }
+
+    if (ok)
+    {
+        return SCHED_SYSCALL_CONTINUA;
+    }
+
+    return scheduler_finalizar_proceso_con_recursos(scheduler,
+                                                    registry,
+                                                    mutex_table,
+                                                    io_scheduler,
+                                                    request->pid,
+                                                    "ERROR_MEMORIA",
+                                                    log_finalizacion_out) ?
+           SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
 }
 
 t_scheduler_syscall_resultado scheduler_atender_syscall(t_scheduler_state *scheduler,
@@ -230,12 +303,16 @@ t_scheduler_syscall_resultado scheduler_atender_syscall_io(t_scheduler_state *sc
 
         case SCHED_SYSCALL_MEM_ALLOC:
         case SCHED_SYSCALL_MEM_FREE:
-            return atender_mem_mock(scheduler, request);
+            return atender_mem_mock(scheduler, registry, request);
 
         case SCHED_SYSCALL_SLEEP:
             if (!request_tiene_parametros(request, 1u))
             {
                 return SCHED_SYSCALL_ERROR;
+            }
+            if (registry != NULL && peer_registry_io_count(registry, tipo_io_para_syscall(request->tipo)) == 0u)
+            {
+                return finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_RECURSO");
             }
             return bloquear_por_syscall(scheduler, registry, io_scheduler, request, request->pid);
 
@@ -244,6 +321,10 @@ t_scheduler_syscall_resultado scheduler_atender_syscall_io(t_scheduler_state *sc
             if (!request_tiene_parametros(request, 2u))
             {
                 return SCHED_SYSCALL_ERROR;
+            }
+            if (registry != NULL && peer_registry_io_count(registry, tipo_io_para_syscall(request->tipo)) == 0u)
+            {
+                return finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_RECURSO");
             }
             return bloquear_por_syscall(scheduler, registry, io_scheduler, request, request->pid);
 
@@ -314,6 +395,37 @@ t_scheduler_syscall_resultado scheduler_atender_syscall_con_recursos(t_scheduler
                                                         "SUCCESS",
                                                         log_finalizacion_out) ?
                SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
+    }
+
+    if (request->tipo == SCHED_SYSCALL_MEM_ALLOC || request->tipo == SCHED_SYSCALL_MEM_FREE)
+    {
+        return atender_mem_con_recursos(scheduler,
+                                        registry,
+                                        mutex_table,
+                                        io_scheduler,
+                                        request,
+                                        log_finalizacion_out);
+    }
+
+    if (request->tipo == SCHED_SYSCALL_SLEEP || request->tipo == SCHED_SYSCALL_STDIN ||
+        request->tipo == SCHED_SYSCALL_STDOUT)
+    {
+        uint32_t parametros_esperados = request->tipo == SCHED_SYSCALL_SLEEP ? 1u : 2u;
+        if (!request_tiene_parametros(request, parametros_esperados))
+        {
+            return SCHED_SYSCALL_ERROR;
+        }
+        if (registry != NULL && peer_registry_io_count(registry, tipo_io_para_syscall(request->tipo)) == 0u)
+        {
+            return scheduler_finalizar_proceso_con_recursos(scheduler,
+                                                            registry,
+                                                            mutex_table,
+                                                            io_scheduler,
+                                                            request->pid,
+                                                            "ERROR_RECURSO",
+                                                            log_finalizacion_out) ?
+                   SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
+        }
     }
 
     switch (request->tipo)

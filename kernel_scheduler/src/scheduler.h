@@ -20,8 +20,19 @@ typedef enum
     SCHED_MEM_ALLOC,
     SCHED_MEM_FREE,
     SCHED_MEM_READ,
-    SCHED_MEM_WRITE
+    SCHED_MEM_WRITE,
+    SCHED_MEM_SUSPENDER_PROCESO,
+    SCHED_MEM_DESUSPENDER_PROCESO
 } t_scheduler_mem_op;
+
+typedef enum
+{
+    SCHED_MEM_RESULT_OK = 0,
+    SCHED_MEM_RESULT_OUT_OF_MEMORY = 1,
+    SCHED_MEM_RESULT_REQUIERE_COMPACTACION = 2,
+    SCHED_MEM_RESULT_ERROR = 3,
+    SCHED_MEM_RESULT_SEG_FAULT = 4
+} t_scheduler_mem_result;
 
 typedef bool (*t_scheduler_mem_sender)(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx);
 typedef bool (*t_scheduler_dispatch_sender)(int cpu_fd, t_op_code op, uint32_t pid, uint32_t dispatch_generation, void *ctx);
@@ -66,11 +77,14 @@ typedef struct
     t_cola_pcb *cola_new;
     t_cola_pcb *cola_ready;
     t_cola_pcb *cola_block;
+    t_cola_pcb *cola_susp_block;
+    t_cola_pcb *cola_susp_ready;
     t_cola_pcb *cola_exit;
     t_scheduler_algoritmo algoritmo;
     t_scheduler_algoritmo_cola *algoritmos_cmn;
     size_t cantidad_colas_cmn;
     uint32_t quantum_ms;
+    uint32_t suspension_timeout_ms;
     bool queue_preemption;
     bool compactacion_en_curso;
     t_list *compactacion_pendientes;
@@ -89,6 +103,7 @@ bool scheduler_configurar_planificacion(t_scheduler_state *scheduler,
                                         size_t cantidad_colas_cmn,
                                         uint32_t quantum_ms,
                                         bool queue_preemption);
+bool scheduler_configurar_suspension(t_scheduler_state *scheduler, uint32_t timeout_ms);
 
 t_pcb *scheduler_crear_proceso_inicial(t_scheduler_state *scheduler, const char *path, int prioridad);
 t_pcb *scheduler_iniciar_proceso(t_scheduler_state *scheduler, const char *path, int prioridad);
@@ -104,6 +119,8 @@ bool scheduler_finalizar_proceso_con_recursos(t_scheduler_state *scheduler,
                                               char **log_out);
 bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
 bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
+bool scheduler_suspension_timeout_expirado(t_scheduler_state *scheduler, uint32_t pid, uint32_t bloqueo_generation);
+size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler);
 size_t scheduler_dispatch_fifo(t_scheduler_state *scheduler,
                                t_peer_registry *registry,
                                t_scheduler_dispatch_sender enviar_dispatch,
@@ -162,6 +179,8 @@ uint32_t scheduler_siguiente_pid(t_scheduler_state *scheduler);
 size_t scheduler_cantidad_new(t_scheduler_state *scheduler);
 size_t scheduler_cantidad_ready(t_scheduler_state *scheduler);
 size_t scheduler_cantidad_block(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_susp_block(t_scheduler_state *scheduler);
+size_t scheduler_cantidad_susp_ready(t_scheduler_state *scheduler);
 size_t scheduler_cantidad_exit(t_scheduler_state *scheduler);
 
 #endif

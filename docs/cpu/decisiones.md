@@ -211,9 +211,86 @@
 
 ---
 
+### D-20 — Obtención de SEGMENT_MAX_SIZE desde Kernel Memory
+- **Fecha**: 27-05-2026
+- **Decisión**: La CPU obtiene `SEGMENT_MAX_SIZE` como primer campo (`uint32_t`) de la respuesta `OP_LISTA_STICKS` (54) que ya solicita al arranque (D-11). El payload actualizado de `OP_LISTA_STICKS` es: `{uint32_t segment_max_size, uint32_t cantidad, ...sticks}`. El valor se almacena en la global `segment_max_size` (`globals.h/c`) y es inmutable durante la ejecución de la CPU. `mmu_translate()` lo usa para calcular `num_segmento = dir_logica / segment_max_size` y `desplazamiento = dir_logica % segment_max_size`.
+- **Justificación**: El SDD §5 especifica que `SEGMENT_MAX_SIZE` proviene del config de Kernel Memory, no de la CPU. Al incluirlo en `OP_LISTA_STICKS` se reutiliza el canal existente de "configuración de memoria al arranque" (D-11) sin agregar un opcode nuevo. El valor no cambia durante la ejecución (es de config), por lo que obtenerlo una vez al arranque es suficiente.
+- **Impacto**: `cpu/src/globals.h/c`, `cpu/src/conexiones.c`, `cpu/src/mmu.h/c`, Kernel Memory (debe preponer `SEGMENT_MAX_SIZE` en respuesta de `OP_LISTA_STICKS`).
+- **Estado**: Activa
+
+---
+
+### D-21 — Validación y notificación de SEG_FAULT
+- **Fecha**: 27-05-2026
+- **Decisión**:
+  - **Validación**: la MMU expone `mmu_validar_acceso(dir_logica, tamanio)` como función de conveniencia que orquesta: (1) `mmu_translate` para obtener `num_segmento` y `desplazamiento`, (2) búsqueda del segmento en `contexto_actual->tabla_segmentos` por `id == num_segmento`, (3) chequeo `desplazamiento + tamanio > segmento->limite`. Si el segmento no se encuentra en la tabla, también se considera SEG_FAULT.
+  - **Notificación al Kernel**: se reutiliza `OP_PROCESO_FINALIZADO` (42) con motivo `FIN_SEG_FAULT` (valor 1 de `t_motivo_finalizacion` en utils). El contexto se persiste con `actualizar_contexto` **sin** incrementar el PC (el PC queda apuntando a la instrucción que causó el fault, igual que EXIT). Se setean `pc_modificado = true` y `debe_devolver_control = true` para cortar el ciclo de instrucción.
+  - **Building blocks**: `mmu_buscar_segmento(num_segmento, tabla_segmentos)` devuelve `t_segmento*` o NULL; `mmu_hay_segfault(desplazamiento, tamanio, segmento)` retorna `true` si hay violación de límite. Estas funciones reciben parámetros explícitos (sin globals) para facilitar testing. `mmu_notificar_segfault(dir_logica, tamanio)` centraliza la persistencia, notificación y flags.
+  - **`OP_SEG_FAULT` (43)**: existe en `conexion.h` como opcode dedicado, pero se decide **no** usarlo en este momento. `OP_PROCESO_FINALIZADO` + `FIN_SEG_FAULT` es consistente con EXIT (`OP_PROCESO_FINALIZADO` + `FIN_SUCCESS`) y el Scheduler ya debe manejar `OP_PROCESO_FINALIZADO` con distintos motivos. Si el equipo del Scheduler prefiere `OP_SEG_FAULT`, se puede migrar cambiando solo `mmu_notificar_segfault` sin afectar los callers.
+- **Justificación**: El SDD §5 y §5.1 especifican que la CPU debe detectar `desplazamiento + tamaño > límite` y devolver el proceso al Scheduler con motivo SEG_FAULT. Centralizar la lógica en la MMU (y no en cada executor) evita duplicación en los futuros `MOV_IN`, `MOV_OUT`, `COPY_MEM`, `STDOUT` y `STDIN`. No incluir `estructuras.h` en `mmu.c` (mismo criterio que D-18) requiere hardcodear `FIN_SEG_FAULT = 1` con comentario, o delegar a `memoria_contexto.c` que ya tiene el patrón.
+- **Impacto**: `cpu/src/mmu.h/c`, `cpu/src/memoria_contexto.h/c`. Los ejecutores de instrucciones con MMU (hitos pendientes del Check 3) llamarán a `mmu_validar_acceso` antes de operar.
+- **Estado**: Activa
+
+---
+
 ### D-01-parcial — Identificación de módulo en el handshake (Checkpoint 1)
 - **Fecha**: 13-04-2026
 - **Decisión**: El handshake usa `handshake_enviar(fd, MODULO_CPU)` que envía el tipo de módulo (`uint32_t = 3`). El cpu_id (`argv[2]`) es solo para naming del log; no se envía en el handshake del Checkpoint 1. La forma en que el Scheduler y Memory distinguen múltiples instancias de CPU es una decisión pendiente de coordinación con esos equipos (ver D-01 completo a definir en Check 2).
 - **Justificación**: El helper `handshake_enviar` de utils solo admite `t_modulo`. No se modifica utils en este checkpoint para no romper otros módulos.
 - **Impacto**: `conexiones.c`, Kernel Scheduler, Kernel Memory.
 - **Estado**: Activa (Checkpoint 1). El registro con `cpu_id` se implementará en Check 2 como mensaje post-handshake separado (`OP_REGISTRO_CPU`), sin modificar `handshake_enviar` de utils. Esto no bloquea el bucle de dispatch: la CPU puede quedar esperando `OP_DISPATCH` en `fd_scheduler` sin haber enviado el `cpu_id` todavía.
+
+---
+
+### D-06 — Lógica de split de operaciones entre múltiples Memory Sticks
+- **Fecha**: 01-06-2026
+- **Decisión**:
+  - **Algoritmo de split**: dado un par `(dir_fisica_global, tamanio)`, la CPU itera mientras queden bytes por procesar: (1) busca en `lista_sticks` el stick cuyo rango `[base_global, base_global + tamanio_stick)` contiene `dir_actual`; (2) calcula `dir_local = dir_actual - stick->base_global`; (3) calcula `bytes_en_stick = min(bytes_restantes, stick->tamanio - dir_local)`; (4) emite una sub-petición `OP_LEER_FISICO` o `OP_ESCRIBIR_FISICO` al stick con `(dir_local, bytes_en_stick)`; (5) avanza `dir_actual += bytes_en_stick`, decrementa `bytes_restantes`. El loop termina cuando `bytes_restantes == 0`.
+  - **Protocolo CPU ↔ Memory Stick**:
+    - `OP_LEER_FISICO` (60) — request: `{uint32_t dir_local, uint32_t tamanio}`. Response: `OP_LEER_FISICO_OK` (62), payload de `tamanio` bytes leídos.
+    - `OP_ESCRIBIR_FISICO` (61) — request: `{uint32_t dir_local, uint32_t tamanio, tamanio bytes de datos}`. Response: `OP_ESCRIBIR_FISICO_OK` (63), payload `{uint32_t resultado}` (MEM_OK=0 indica éxito).
+  - **Interfaz pública**: `mmu_leer_fisico(dir_fisica_global, tamanio, datos_out)` y `mmu_escribir_fisico(dir_fisica_global, tamanio, datos)` encapsulan el split y presentan la operación como una lectura/escritura única al caller.
+  - **`mmu_obtener_direccion_fisica`**: función que orquesta traducción lógica→física + validación SEG_FAULT en un solo paso, devolviendo la dirección física global `base_segmento + desplazamiento`. Reutiliza `mmu_translate`, `mmu_buscar_segmento` y `mmu_hay_segfault` internamente. Si hay SEG_FAULT, llama a `mmu_notificar_segfault` y retorna `false`.
+  - **Orden de sub-peticiones**: secuencial, stick por stick, en orden ascendente de dirección física. No hay paralelismo entre sticks (un solo hilo de ejecución por CPU).
+  - **Stick no encontrado**: si `buscar_stick_por_direccion` no encuentra un stick para `dir_actual`, se logea `log_error` y la función retorna `false`. El caller (executor de MOV_IN/MOV_OUT/COPY_MEM) decide cómo manejar el error (en la práctica, es un error irrecuperable de configuración: las direcciones asignadas por Kernel Memory deberían siempre caer en algún stick conectado).
+  - **Stick desconectado (fd == -1)**: si el fd del stick es -1, se trata como error de comunicación y se retorna `false`.
+- **Justificación**: El SDD §5.1 paso 6 indica que si la operación abarca múltiples sticks, se debe dividir en sub-peticiones. El enunciado §CPU MMU dice que "las direcciones físicas de los Memory Stick arrancan a partir del 0", confirmando que `dir_local` se calcula restando `base_global`. El algoritmo iterativo es la forma más directa de resolver el split y fácilmente verificable en coloquio. Los opcodes `OP_LEER_FISICO` (60) y `OP_ESCRIBIR_FISICO` (61) ya están definidos en `utils/src/conexion.h`. El formato request/response espeja el patrón de otros opcodes del TP (longitud explícita + datos).
+- **Impacto**: `cpu/src/mmu.h`, `cpu/src/mmu.c`. Los ejecutores de `MOV_IN`, `MOV_OUT` y `COPY_MEM` (hitos pendientes) usarán estas funciones como building blocks.
+- **Estado**: Activa
+
+---
+
+### D-03 — Mecanismo de hot-plug de Memory Sticks
+- **Fecha**: 09-06-2026
+- **Decisión**:
+  - **Estrategia**: Kernel Memory envía `OP_NUEVO_STICK` (55) a cada CPU conectada cuando un nuevo Memory Stick se une al sistema. La CPU recibe la notificación de forma transparente (intercalada con las respuestas normales en `fd_memory`) y abre una conexión TCP al nuevo stick.
+  - **Payload de `OP_NUEVO_STICK`**: `{stick_id (uint32_t), tamanio (uint32_t), ip (string length-prefixed), puerto (string length-prefixed)}`. Mismo formato que cada entrada en `OP_LISTA_STICKS` (D-11).
+  - **CPU — wrapper `recibir_paquete_memory()`**: reemplaza todos los `recibir_paquete(fd_memory)` en `fetch.c` y `memoria_contexto.c`. Dentro de un loop, lee un paquete; si el opcode es `OP_NUEVO_STICK`, lo procesa (conecta al stick, agrega a `lista_sticks`, recalcula `base_global`) y lee de nuevo. Si el opcode es cualquier otro, lo retorna al caller. Así las notificaciones son transparentes para los callers existentes.
+  - **CPU — `procesar_nuevo_stick(t_paquete*)`**: deserializa el payload, calcula `base_global = espacio_fisico_total`, intenta `conectar_a_servidor(ip, puerto)` + handshake + `OP_IDENTIFICACION`. Si la conexión falla, logea `log_error` y **no** agrega el stick (la dirección queda inalcanzable; operaciones que la referencien fallarán con error de stick no encontrado). Si la conexión tiene éxito, agrega `t_stick_info` a `lista_sticks`. En ambos casos, incrementa `espacio_fisico_total += tamanio` para preservar la coherencia del espacio de direcciones físico.
+  - **CPU — `espacio_fisico_total`**: nueva global `uint32_t` en `globals.h/c`. Se inicializa al final de `conectar_sticks()` con la suma acumulada de todos los sticks (incluyendo los que fallaron al conectar). Se actualiza en `procesar_nuevo_stick` con cada notificación recibida.
+  - **KM — mecanismo de envío**: el handler_cpu del Kernel Memory mantiene un contador local `ultimo_stick_conocido`, inicializado con `list_size(list_sticks_conectados)` al comienzo del handler. En cada iteración del loop (tras leer un request del CPU), compara con el tamaño actual de la lista bajo `mutex_list_sticks`; si hay sticks nuevos, envía un `OP_NUEVO_STICK` por cada uno antes de procesar el request. Esto garantiza que solo el thread handler escribe al socket del CPU (sin races de escritura concurrente).
+  - **Timing**: las notificaciones se entregan entre pares request–response. Si el CPU no está leyendo de `fd_memory` (ej. bloqueado esperando `OP_DISPATCH`), la notificación queda en el buffer TCP y se procesa en el siguiente `recibir_paquete_memory()` (ej. al restaurar contexto en el próximo dispatch).
+- **Justificación**: El SDD §2.3 y §7 D-03 exigen hot-plug sin reiniciar la CPU, coordinado con KM. El enfoque push (KM → CPU) es más eficiente que polling, y el wrapper transparente evita modificar la lógica de fetch/contexto. El mecanismo de contador local en el handler KM evita mutexes adicionales en el socket y races entre threads. El payload reutiliza el mismo formato de D-11 para consistencia.
+- **Impacto**: `utils/src/conexion.h` (opcode 55), `cpu/src/globals.h/c`, `cpu/src/conexiones.h/c`, `cpu/src/fetch.c`, `cpu/src/memoria_contexto.c`, `kernel_memory/src/handler_cpu.c`.
+- **Estado**: Activa
+
+---
+
+### D-22 — Tamaño de operación en MOV_IN y MOV_OUT
+- **Fecha**: 04-06-2026
+- **Decisión**: MOV_IN y MOV_OUT operan con un tamaño igual al ancho del registro indicado como parámetro: 1 byte para AX/BX/CX/DX, 4 bytes para EAX/EBX/ECX/EDX/SI/DI/PC. Se expone `registro_tamanio(nombre)` en `contexto.h/c` (extensión de D-09) para que los ejecutores no dupliquen la lógica de mapeo nombre→tamaño. MOV_IN lee desde la dirección lógica en SI; MOV_OUT escribe en la dirección lógica en DI. En ambos casos la operación es atómica desde el punto de vista del caller: el split multi-stick (D-06) es transparente. El valor leído/escrito se logea como entero decimal sin signo (`%u`) en el log obligatorio del SDD §6.
+- **Justificación**: El enunciado dice "Lee el valor de memoria [...] y lo almacena en el Registro Datos" — el tamaño natural de la operación es el del registro destino/origen. La alternativa (siempre operar a 4 bytes) dejaría basura en registros de 1 byte o leería/escribiría de más. `registro_tamanio` centraliza la resolución evitando hardcodear tamaños en cada ejecutor.
+- **Impacto**: `cpu/src/contexto.h/c`, `cpu/src/execute.h/c`, `cpu/src/decode.c` (dispatch table).
+- **Estado**: Activa
+
+---
+
+### D-23 — Fix BUG-7: prevenir doble OP_DISPATCH post-compactación
+- **Fecha**: 20-06-2026
+- **Decisión**: Se corrige la causa raíz del doble OP_DISPATCH que ocurría cuando una syscall MEM_ALLOC disparaba compactación en Kernel Memory.
+  - **Causa raíz**: durante `esperar_resultado_memoria_kernel`, el handler de OP_FIN_COMPACTACION llamaba `replanificar_cpu` que re-despachaba el PID excluido (READY→EXEC, OP_DISPATCH #1). Luego, al retornar `SCHED_SYSCALL_CONTINUA`, `reanudar_syscall_continua` enviaba un segundo OP_DISPATCH (#2). La CPU consumía #1 en su outer loop y #2 era capturado por `check_interrupt` como opcode inesperado.
+  - **Fix scheduler** (`kernel_scheduler/src/conexiones.c`): en `conexiones_procesar_paquete_cpu`, antes de `scheduler_atender_syscall_con_recursos` se guarda la `dispatch_generation` del PCB. Después, si la generación cambió y el PCB está en EXEC (fue re-despachado durante compactación), se omite `reanudar_syscall_continua`.
+  - **Fix defensivo CPU** (`cpu/src/interrupt.c`): en `check_interrupt`, si el opcode recibido es OP_DISPATCH, se loguea a nivel DEBUG como "re-dispatch post-compactación descartado" en vez de ERROR. Otros opcodes inesperados mantienen el ERROR log.
+- **Justificación**: el doble dispatch es un efecto colateral del diseño donde compactación y MEM_ALLOC se procesan sincrónicamente en el mismo thread que atiende la CPU. El fix es mínimo y quirúrgico: solo se agrega una comparación de generación, sin cambiar el flujo principal.
+- **Impacto**: `kernel_scheduler/src/conexiones.c`, `cpu/src/interrupt.c`.
+- **Estado**: Activa

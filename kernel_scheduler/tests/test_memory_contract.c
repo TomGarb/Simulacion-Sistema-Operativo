@@ -89,6 +89,20 @@ int run_test_memory_contract(void)
     assert(buffer_leer_uint32(read_paq->buffer) == 6u);
     paquete_destruir(read_paq);
 
+    assert(memory_contract_enviar_operacion(sockets[0], SCHED_MEM_SUSPENDER_PROCESO, 11u, 0u, 0u, NULL, 0u));
+    t_paquete *susp_paq = recibir_con_offset_cero(sockets[1]);
+    assert(susp_paq->codigo_operacion == OP_SUSPENDER_PROCESO);
+    assert(buffer_leer_uint32(susp_paq->buffer) == 11u);
+    assert(susp_paq->buffer->offset == susp_paq->buffer->size);
+    paquete_destruir(susp_paq);
+
+    assert(memory_contract_enviar_operacion(sockets[0], SCHED_MEM_DESUSPENDER_PROCESO, 12u, 0u, 0u, NULL, 0u));
+    t_paquete *desusp_paq = recibir_con_offset_cero(sockets[1]);
+    assert(desusp_paq->codigo_operacion == OP_DESUSPENDER_PROCESO);
+    assert(buffer_leer_uint32(desusp_paq->buffer) == 12u);
+    assert(desusp_paq->buffer->offset == desusp_paq->buffer->size);
+    paquete_destruir(desusp_paq);
+
     int sockets_ok[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets_ok) == 0);
     pthread_t responder;

@@ -5,6 +5,7 @@
 
 #include <pthread.h>
 #include <stdlib.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 typedef struct
@@ -17,6 +18,14 @@ typedef struct
     t_scheduler_interrupt_sender enviar_interrupcion;
     void *ctx;
 } t_rr_timer_args;
+
+typedef struct
+{
+    t_scheduler_state *scheduler;
+    uint32_t pid;
+    uint32_t bloqueo_generation;
+    uint32_t timeout_ms;
+} t_suspension_timer_args;
 
 typedef struct
 {
@@ -36,6 +45,13 @@ static bool memoria_ok_sinop(t_scheduler_mem_op op, uint32_t pid, const char *pa
 static bool prioridad_mas_alta(int candidata, int actual)
 {
     return candidata < actual;
+}
+
+static uint64_t ahora_ms(void)
+{
+    struct timeval tv = {0};
+    gettimeofday(&tv, NULL);
+    return ((uint64_t) tv.tv_sec * 1000u) + ((uint64_t) tv.tv_usec / 1000u);
 }
 
 static void destruir_compactacion_pendiente(void *elemento)
@@ -98,6 +114,15 @@ static bool transicionar_con_log_sin_lock(t_scheduler_state *scheduler, t_pcb *p
 static bool quitar_de_cola_si_esta(t_cola_pcb *cola, uint32_t pid)
 {
     return cola_pcb_quitar(cola, pid) != NULL;
+}
+
+static void quitar_de_todas_las_colas_activas_sin_lock(t_scheduler_state *scheduler, uint32_t pid)
+{
+    quitar_de_cola_si_esta(scheduler->cola_new, pid);
+    quitar_de_cola_si_esta(scheduler->cola_ready, pid);
+    quitar_de_cola_si_esta(scheduler->cola_block, pid);
+    quitar_de_cola_si_esta(scheduler->cola_susp_block, pid);
+    quitar_de_cola_si_esta(scheduler->cola_susp_ready, pid);
 }
 
 static bool prioridad_valida_cmn_sin_lock(t_scheduler_state *scheduler, int prioridad)
@@ -250,6 +275,48 @@ static void iniciar_timer_rr(t_scheduler_state *scheduler,
     }
 }
 
+static void *suspension_timer_thread(void *arg)
+{
+    t_suspension_timer_args *timer = arg;
+    if (timer == NULL)
+    {
+        return NULL;
+    }
+
+    usleep((useconds_t) timer->timeout_ms * 1000u);
+    scheduler_suspension_timeout_expirado(timer->scheduler, timer->pid, timer->bloqueo_generation);
+    free(timer);
+    return NULL;
+}
+
+static void iniciar_timer_suspension(t_scheduler_state *scheduler, const t_pcb *pcb)
+{
+    if (scheduler == NULL || pcb == NULL || scheduler->suspension_timeout_ms == 0u)
+    {
+        return;
+    }
+
+    t_suspension_timer_args *timer = malloc(sizeof(*timer));
+    if (timer == NULL)
+    {
+        return;
+    }
+    timer->scheduler = scheduler;
+    timer->pid = pcb->pid;
+    timer->bloqueo_generation = pcb->bloqueo_generation;
+    timer->timeout_ms = scheduler->suspension_timeout_ms;
+
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, suspension_timer_thread, timer) == 0)
+    {
+        pthread_detach(thread);
+    }
+    else
+    {
+        free(timer);
+    }
+}
+
 static t_pcb *crear_proceso(t_scheduler_state *scheduler, const char *path, int prioridad)
 {
     pthread_mutex_lock(&scheduler->mutex);
@@ -298,9 +365,12 @@ t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *
     scheduler->cola_new = cola_pcb_crear("NEW");
     scheduler->cola_ready = cola_pcb_crear("READY");
     scheduler->cola_block = cola_pcb_crear("BLOCK");
+    scheduler->cola_susp_block = cola_pcb_crear("SUSP_BLOCK");
+    scheduler->cola_susp_ready = cola_pcb_crear("SUSP_READY");
     scheduler->cola_exit = cola_pcb_crear("EXIT");
     scheduler->algoritmo = SCHED_PLANIFICACION_FIFO;
     scheduler->quantum_ms = 0u;
+    scheduler->suspension_timeout_ms = 0u;
     scheduler->queue_preemption = false;
     scheduler->compactacion_en_curso = false;
     scheduler->compactacion_pendientes = list_create();
@@ -308,7 +378,9 @@ t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *
     scheduler->memoria_ctx = memoria_ctx;
 
     if (scheduler->pcbs == NULL || scheduler->cola_new == NULL || scheduler->cola_ready == NULL ||
-        scheduler->cola_block == NULL || scheduler->cola_exit == NULL || scheduler->compactacion_pendientes == NULL)
+        scheduler->cola_block == NULL || scheduler->cola_susp_block == NULL ||
+        scheduler->cola_susp_ready == NULL || scheduler->cola_exit == NULL ||
+        scheduler->compactacion_pendientes == NULL)
     {
         scheduler_destruir(scheduler);
         return NULL;
@@ -327,6 +399,8 @@ void scheduler_destruir(t_scheduler_state *scheduler)
     cola_pcb_destruir(scheduler->cola_new, false);
     cola_pcb_destruir(scheduler->cola_ready, false);
     cola_pcb_destruir(scheduler->cola_block, false);
+    cola_pcb_destruir(scheduler->cola_susp_block, false);
+    cola_pcb_destruir(scheduler->cola_susp_ready, false);
     cola_pcb_destruir(scheduler->cola_exit, false);
     if (scheduler->compactacion_pendientes != NULL)
     {
@@ -410,6 +484,19 @@ bool scheduler_configurar_planificacion(t_scheduler_state *scheduler,
     return true;
 }
 
+bool scheduler_configurar_suspension(t_scheduler_state *scheduler, uint32_t timeout_ms)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    scheduler->suspension_timeout_ms = timeout_ms;
+    pthread_mutex_unlock(&scheduler->mutex);
+    return true;
+}
+
 bool scheduler_enviar_memoria_mock(t_scheduler_state *scheduler, t_scheduler_mem_op op, uint32_t pid, const char *payload)
 {
     if (scheduler == NULL)
@@ -471,11 +558,10 @@ bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, con
     bool ok = pcb != NULL && scheduler->enviar_memoria(SCHED_MEM_FINALIZAR_PROCESO, pid, NULL, scheduler->memoria_ctx);
     if (ok)
     {
-        quitar_de_cola_si_esta(scheduler->cola_new, pid);
-        quitar_de_cola_si_esta(scheduler->cola_ready, pid);
-        quitar_de_cola_si_esta(scheduler->cola_block, pid);
+        quitar_de_todas_las_colas_activas_sin_lock(scheduler, pid);
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
+        pcb->suspendido_desde_ms = 0;
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
     }
@@ -554,8 +640,10 @@ bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
     if (ok)
     {
         pcb_liberar_cpu(pcb);
+        pcb->bloqueo_generation++;
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
         cola_pcb_encolar(scheduler->cola_block, pcb);
+        iniciar_timer_suspension(scheduler, pcb);
     }
     pthread_mutex_unlock(&scheduler->mutex);
     return ok;
@@ -570,16 +658,129 @@ bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
 
     pthread_mutex_lock(&scheduler->mutex);
     t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
-    bool ok = pcb != NULL && pcb->estado == ESTADO_BLOCK;
-    if (ok)
+    bool ok = pcb != NULL && (pcb->estado == ESTADO_BLOCK || pcb->estado == ESTADO_SUSP_BLOCK);
+    if (ok && pcb->estado == ESTADO_BLOCK)
     {
         quitar_de_cola_si_esta(scheduler->cola_block, pid);
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
         cola_pcb_encolar(scheduler->cola_ready, pcb);
         sem_post(&scheduler->sem_ready);
     }
+    else if (ok && pcb->estado == ESTADO_SUSP_BLOCK)
+    {
+        quitar_de_cola_si_esta(scheduler->cola_susp_block, pid);
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_SUSP_READY);
+        cola_pcb_encolar(scheduler->cola_susp_ready, pcb);
+    }
     pthread_mutex_unlock(&scheduler->mutex);
     return ok;
+}
+
+bool scheduler_suspension_timeout_expirado(t_scheduler_state *scheduler, uint32_t pid, uint32_t bloqueo_generation)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool vigente = pcb != NULL && pcb->estado == ESTADO_BLOCK && pcb->bloqueo_generation == bloqueo_generation;
+    bool ok = vigente && scheduler->enviar_memoria(SCHED_MEM_SUSPENDER_PROCESO, pid, NULL, scheduler->memoria_ctx);
+    if (ok)
+    {
+        quitar_de_cola_si_esta(scheduler->cola_block, pid);
+        pcb->suspendido_desde_ms = ahora_ms();
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_SUSP_BLOCK);
+        cola_pcb_encolar(scheduler->cola_susp_block, pcb);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+    return ok;
+}
+
+static int indice_mejor_susp_ready_sin_lock(t_scheduler_state *scheduler)
+{
+    int mejor_indice = -1;
+    t_pcb *mejor = NULL;
+
+    for (int i = 0; scheduler != NULL && scheduler->cola_susp_ready != NULL &&
+                    i < list_size(scheduler->cola_susp_ready->elementos); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->cola_susp_ready->elementos, i);
+        if (pcb == NULL)
+        {
+            continue;
+        }
+
+        bool es_mejor = mejor == NULL ||
+                        prioridad_mas_alta(pcb->prioridad_efectiva, mejor->prioridad_efectiva) ||
+                        (pcb->prioridad_efectiva == mejor->prioridad_efectiva &&
+                         pcb->suspendido_desde_ms < mejor->suspendido_desde_ms);
+        if (es_mejor)
+        {
+            mejor = pcb;
+            mejor_indice = i;
+        }
+    }
+
+    return mejor_indice;
+}
+
+size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL)
+    {
+        return 0u;
+    }
+
+    size_t reanudados = 0u;
+    pthread_mutex_lock(&scheduler->mutex);
+    size_t restantes = scheduler->cola_susp_ready != NULL ? (size_t) list_size(scheduler->cola_susp_ready->elementos) : 0u;
+    t_list *rechazados = list_create();
+    if (rechazados == NULL)
+    {
+        pthread_mutex_unlock(&scheduler->mutex);
+        return 0u;
+    }
+    for (size_t intentos = 0; intentos < restantes; intentos++)
+    {
+        int indice = indice_mejor_susp_ready_sin_lock(scheduler);
+        if (indice < 0)
+        {
+            break;
+        }
+
+        t_pcb *pcb = list_remove(scheduler->cola_susp_ready->elementos, indice);
+        if (pcb == NULL)
+        {
+            continue;
+        }
+
+        bool ok = scheduler->enviar_memoria(SCHED_MEM_DESUSPENDER_PROCESO, pcb->pid, NULL, scheduler->memoria_ctx);
+        if (ok)
+        {
+            pcb->suspendido_desde_ms = 0;
+            transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+            cola_pcb_encolar(scheduler->cola_ready, pcb);
+            sem_post(&scheduler->sem_ready);
+            reanudados++;
+        }
+        else
+        {
+            list_add(rechazados, pcb);
+        }
+    }
+    for (int i = 0; rechazados != NULL && i < list_size(rechazados); i++)
+    {
+        t_pcb *pcb = list_get(rechazados, i);
+        cola_pcb_encolar(scheduler->cola_susp_ready, pcb);
+    }
+    if (rechazados != NULL)
+    {
+        list_destroy(rechazados);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+    return reanudados;
 }
 
 size_t scheduler_dispatch_fifo(t_scheduler_state *scheduler,
@@ -1201,11 +1402,10 @@ size_t scheduler_finalizar_todos_por_bsod(t_scheduler_state *scheduler, t_peer_r
         }
 
         pids[cantidad++] = pcb->pid;
-        quitar_de_cola_si_esta(scheduler->cola_new, pcb->pid);
-        quitar_de_cola_si_esta(scheduler->cola_ready, pcb->pid);
-        quitar_de_cola_si_esta(scheduler->cola_block, pcb->pid);
+        quitar_de_todas_las_colas_activas_sin_lock(scheduler, pcb->pid);
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
+        pcb->suspendido_desde_ms = 0;
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
         char *log_fin = scheduler_log_formatear_finalizacion(pcb->pid, "BSOD");
@@ -1304,6 +1504,16 @@ size_t scheduler_cantidad_ready(t_scheduler_state *scheduler)
 size_t scheduler_cantidad_block(t_scheduler_state *scheduler)
 {
     return cantidad_cola(scheduler, scheduler != NULL ? scheduler->cola_block : NULL);
+}
+
+size_t scheduler_cantidad_susp_block(t_scheduler_state *scheduler)
+{
+    return cantidad_cola(scheduler, scheduler != NULL ? scheduler->cola_susp_block : NULL);
+}
+
+size_t scheduler_cantidad_susp_ready(t_scheduler_state *scheduler)
+{
+    return cantidad_cola(scheduler, scheduler != NULL ? scheduler->cola_susp_ready : NULL);
 }
 
 size_t scheduler_cantidad_exit(t_scheduler_state *scheduler)

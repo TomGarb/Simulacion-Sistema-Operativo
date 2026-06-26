@@ -55,7 +55,7 @@ void inicializar_globals(void) {
 
     /* Abrir o crear archivo de swap. */
     swap_file_fd = open(swap_config.SWAP_FILE_PATH,
-                        O_CREAT | O_RDWR,
+                        O_CREAT | O_RDWR | O_TRUNC,
                         0644);
 
     if (swap_file_fd == -1) {

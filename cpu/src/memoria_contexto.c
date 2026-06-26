@@ -1,6 +1,7 @@
 #include "memoria_contexto.h"
 #include "contexto.h"
 #include "globals.h"
+#include "conexiones.h"
 
 #include <conexion.h>
 #include <commons/collections/list.h>
@@ -9,17 +10,22 @@
 /*
  * enviar_proceso_finalizado — ver contrato en memoria_contexto.h.
  */
-void enviar_proceso_finalizado(uint32_t pid, uint32_t motivo){
+static void enviar_finalizacion_con_opcode(uint32_t pid, uint32_t motivo, t_op_code opcode){
     t_buffer *buffer = buffer_crear(sizeof(uint32_t) * 2);
     buffer_agregar_uint32(buffer, pid);
     buffer_agregar_uint32(buffer, motivo);
 
-    t_paquete *paquete = paquete_crear(OP_PROCESO_FINALIZADO, buffer);
+    t_paquete *paquete = paquete_crear(opcode, buffer);
     enviar_paquete(paquete, fd_scheduler);
     paquete_destruir(paquete);
 
-    log_debug(logger, "OP_PROCESO_FINALIZADO enviado — PID: %u, motivo: %u",
+    log_debug(logger, "%s enviado — PID: %u, motivo: %u",
+              opcode == OP_SEG_FAULT ? "OP_SEG_FAULT" : "OP_PROCESO_FINALIZADO",
               pid, motivo);
+}
+
+void enviar_proceso_finalizado(uint32_t pid, uint32_t motivo){
+    enviar_finalizacion_con_opcode(pid, motivo, OP_PROCESO_FINALIZADO);
 }
 
 /*
@@ -81,7 +87,7 @@ obtener_contexto(uint32_t pid){
     enviar_paquete(req, fd_memory);
     paquete_destruir(req);
 
-    t_paquete *resp = recibir_paquete(fd_memory);
+    t_paquete *resp = recibir_paquete_memory();
     if (resp == NULL){
         log_error(logger,
                   "obtener_contexto: Kernel Memory no respondió (PID %u) — abortando",
@@ -154,4 +160,12 @@ obtener_contexto(uint32_t pid){
 void enviar_proceso_finalizado_success(uint32_t pid){
     /* FIN_SUCCESS = 0 en utils/src/estructuras.h (t_motivo_finalizacion). */
     enviar_proceso_finalizado(pid, 0u);
+}
+
+/*
+ * enviar_proceso_finalizado_segfault — ver contrato en memoria_contexto.h.
+ */
+void enviar_proceso_finalizado_segfault(uint32_t pid){
+    /* FIN_SEG_FAULT = 1 en utils/src/estructuras.h (t_motivo_finalizacion). */
+    enviar_finalizacion_con_opcode(pid, 1u, OP_SEG_FAULT);
 }

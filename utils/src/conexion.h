@@ -41,14 +41,20 @@ typedef enum {
     OP_OBTENER_INSTRUCCION = 52,
     OP_OBTENER_STICKS      = 53,
     OP_LISTA_STICKS        = 54,
+    OP_NUEVO_STICK         = 55,
 
     /* CPU <-> Memory Stick */
     OP_LEER_FISICO     = 60,
     OP_ESCRIBIR_FISICO = 61,
+    OP_LEER_FISICO_OK     = 62,
+    OP_ESCRIBIR_FISICO_OK = 63,
 
     /* Kernel Memory <-> SWAP */
     OP_ESCRIBIR_BLOQUE = 70,
     OP_LEER_BLOQUE     = 71,
+    OP_LEER_BLOQUE_OK  = 72,   
+    OP_ESCRIBIR_BLOQUE_OK = 73,
+
 
     /* Kernel Scheduler <-> IO */
     OP_EJECUTAR_IO   = 80,

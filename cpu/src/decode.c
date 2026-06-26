@@ -102,12 +102,12 @@ static void stub_opcode_invalido(t_instruccion *instr){
 static ejecutor_t ejecutores[OPCODE_COUNT] = {
     [OPCODE_NOOP]         = ejecutar_noop,
     [OPCODE_SET]          = ejecutar_set,
-    [OPCODE_MOV_IN]       = stub_pendiente,        /* Check 3 (MMU) */
-    [OPCODE_MOV_OUT]      = stub_pendiente,        /* Check 3 (MMU) */
+    [OPCODE_MOV_IN]       = ejecutar_mov_in,
+    [OPCODE_MOV_OUT]      = ejecutar_mov_out,
     [OPCODE_SUM]          = ejecutar_sum,
     [OPCODE_SUB]          = ejecutar_sub,
     [OPCODE_JNZ]          = ejecutar_jnz,
-    [OPCODE_COPY_MEM]     = stub_pendiente,        /* Check 3 (MMU) */
+    [OPCODE_COPY_MEM]     = ejecutar_copy_mem,
     [OPCODE_MUTEX_CREATE] = ejecutar_mutex_create,
     [OPCODE_MUTEX_LOCK]   = ejecutar_mutex_lock,
     [OPCODE_MUTEX_UNLOCK] = ejecutar_mutex_unlock,

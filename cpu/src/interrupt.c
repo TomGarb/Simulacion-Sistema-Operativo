@@ -127,9 +127,17 @@ check_interrupt(int fd_kernel_scheduler, uint32_t current_pid,
 
     /* Paso 4 — validar opcode. */
     if ((t_op_code) op != OP_INTERRUMPIR){
-        log_error(logger,
-                  "check_interrupt: opcode inesperado %u (esperado OP_INTERRUMPIR=%d)",
-                  op, OP_INTERRUMPIR);
+        if ((t_op_code) op == OP_DISPATCH)
+        {
+            log_debug(logger,
+                      "check_interrupt: OP_DISPATCH descartado (re-dispatch post-compactación)");
+        }
+        else
+        {
+            log_error(logger,
+                      "check_interrupt: opcode inesperado %u (esperado OP_INTERRUMPIR=%d)",
+                      op, OP_INTERRUMPIR);
+        }
         buffer_destruir(buffer);
         return false;
     }

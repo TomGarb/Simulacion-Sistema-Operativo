@@ -7,8 +7,17 @@
 #include "interrupt.h"
 #include "memoria_contexto.h"
 #include <conexion.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
+
+static volatile sig_atomic_t terminar_solicitado = 0;
+
+static void handler_sigterm(int signum)
+{
+    (void) signum;
+    terminar_solicitado = 1;
+}
 
 int
 main(int argc, char *argv[]){
@@ -36,6 +45,14 @@ main(int argc, char *argv[]){
 
     log_info(logger, "## CPU %s Conectada", cpu_id);
 
+    /* Instalar handler de señales para shutdown limpio (BUG-6). */
+    struct sigaction sa;
+    sa.sa_handler = handler_sigterm;
+    sa.sa_flags   = 0;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+
     /*
      * Bucle principal: bloquea esperando OP_DISPATCH del Kernel Scheduler.
      * recibir_paquete() usa MSG_WAITALL — no consume CPU mientras espera.
@@ -45,7 +62,7 @@ main(int argc, char *argv[]){
      * el Scheduler valida la generación al recibir el desalojo de CPU.
      */
     t_paquete *paquete;
-    while ((paquete = recibir_paquete(fd_scheduler)) != NULL){
+    while (!terminar_solicitado && (paquete = recibir_paquete(fd_scheduler)) != NULL){
         switch (paquete->codigo_operacion){
             case OP_DISPATCH:{
                 pid_actual = buffer_leer_uint32(paquete->buffer);
@@ -60,7 +77,7 @@ main(int argc, char *argv[]){
                  * Termina cuando un ejecutor setea debe_devolver_control (syscall)
                  * o cuando check_interrupt detecta una interrupción para pid_actual. */
                 debe_devolver_control = false;
-                while (!debe_devolver_control && fd_scheduler >= 0){
+                while (!debe_devolver_control && !terminar_solicitado && fd_scheduler >= 0){
                     pc_modificado = false;
 
                     char *texto = fetch_instruccion(pid_actual, contexto_actual->pc);
