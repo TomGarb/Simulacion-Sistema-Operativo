@@ -186,8 +186,8 @@ EOF
 LOG_LEVEL=DEBUG
 PLANIFICATION_ALGORITHM=${planification_algorithm}
 QUEUES_ALGORITHMS=${queues_algorithms}
-RR_QUANTUM=1000
-QUEUE_PREEMPTION=FALSE
+RR_QUANTUM=${CI_PLUG_PLAN_RR_QUANTUM:-1000}
+QUEUE_PREEMPTION=${CI_PLUG_PLAN_QUEUE_PREEMPTION:-FALSE}
 SUSPENSION_TIMEOUT=${suspension_timeout}
 IP_KERNEL_MEMORY=127.0.0.1
 PUERTO_KERNEL_MEMORY=${port_km}
@@ -269,9 +269,12 @@ run_planificacion() {
   port_km="$(reserve_port)"
   port_ks="$(reserve_port)"
   port_ms="$(reserve_port)"
+  local alg="${CI_PLUG_PLAN_ALGORITHM:-FIFO}"
+  local queues="${CI_PLUG_PLAN_QUEUES:-[FIFO]}"
+  local suspension="${CI_PLUG_PLAN_SUSPENSION_TIMEOUT:-60000}"
 
   write_common_configs "${run_dir}" "${scripts_dir}" "${port_km}" "${port_ks}" "${port_ms}" \
-    128 "${PLAN_INSTRUCTION_DELAY_MS}" 2000 FIFO "[FIFO]" 60000 256
+    128 "${PLAN_INSTRUCTION_DELAY_MS}" 2000 "${alg}" "${queues}" "${suspension}" 256
 
   echo ""
   echo "=== Plug-n-Pray: planificacion preliminar ==="

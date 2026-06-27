@@ -69,7 +69,25 @@ Para ejecutar esta prueba se recomienda abrir 8 terminales:
    ./bin/kernel_scheduler kernel_scheduler.config ../plug-n-pray-pruebas/PLANI_PRE_0.prc
    ```
 
+### Comportamiento y Resultados Esperados
+
+Esta prueba ejecuta `PLANI_PRE_0.prc` (PID 0) el cual inicia 5 procesos: PIDs 1 y 2 con prioridad 3 (`PLANI_PRE_1.prc`), PIDs 3 y 4 con prioridad 2 (`PLANI_PRE_2.prc`), y PID 5 con prioridad 1 (`PLANI_PRE_3.prc`).
+
+1. **Caso FIFO**:
+   * Los procesos se ejecutan en orden de llegada a READY (0 -> 1 -> 2 -> 3 -> 4 -> 5).
+   * PID 1 y 2 ejecutan `SLEEP 20000` (20 seg), pasando a BLOCK, lo que permite el paso de los siguientes.
+   * PID 3 y 4 (CPU-bound) corren 50 ciclos secuencialmente sin desalojo.
+   * PID 5 setea registros, ejecuta `SLEEP 100` y termina.
+2. **Caso Round Robin (RR)**:
+   * Similar a FIFO, pero los procesos CPU-bound (PID 3 y 4) rotan en la CPU desalojados por Quantum.
+3. **Caso Colas Multinivel (CMN)**:
+   * Prioridad 1 es la más prioritaria, 3 la menos.
+   * Con `QUEUE_PREEMPTION=TRUE`, cuando PID 5 (prioridad 1) vuelve de su sleep, desaloja inmediatamente al proceso en ejecución de prioridad menor (ej. PID 3 o 4).
+4. **Suspensión**:
+   * Con `SUSPENSION_TIMEOUT < 20000` (ej. 10000), PID 1 y 2 (que duermen 20s) se suspenden (`SUSP_BLOCK`), liberando su memoria física hacia SWAP. Al despertar pasan a `SUSP_READY` y luego `READY`.
+
 ## Prueba 2: Memoria preliminar
+
 
 Valida asignacion dinamica de segmentos, algoritmos `BEST`/`WORST`, compactacion, lectura/escritura y `SEG_FAULT`.
 
@@ -130,7 +148,27 @@ ALLOCATION_STRATEGY=BEST
    ./bin/kernel_scheduler kernel_scheduler.config ../plug-n-pray-pruebas/MEMORIA_PRE_0.prc
    ```
 
+### Comportamiento y Resultados Esperados
+
+Esta prueba ejecuta `MEMORIA_PRE_0.prc` (PID 0) el cual inicia `MEMORIA_PRE_3.prc` (PID 1), `MEMORIA_PRE_1.prc` (PID 2) y `MEMORIA_PRE_2.prc` (PID 3).
+
+1. **Secuencia de PID 1 (Fallo de Segmentación)**:
+   * Asigna segmento 0 de 16 bytes.
+   * Intenta escribir 4 bytes en offset 16 (fuera de límite).
+   * **Resultado esperado**: CPU detecta `SEG_FAULT` y finaliza el proceso de forma anormal.
+2. **Secuencia de PID 2 (Compactación y BEST FIT)**:
+   * Crea 4 segmentos de 32 bytes (0-3). Ocupación: 128 bytes.
+   * Escribe valor 10 en offsets lógicos.
+   * Libera segmentos 0 y 2. Huecos libres: [0-31] y [64-95].
+   * Pide segmento 4 de 128 bytes. No entra en los huecos liberados, por lo que se dispara compactación.
+   * Post-compactación, se asigna segmento 4 y se valida que los datos en segmentos 1 y 3 persistan tras la reubicación física.
+3. **Secuencia de PID 3 (E/S STDIN y STDOUT)**:
+   * Pide segmento 0 de 64 bytes.
+   * Llama a `STDIN 0 8`, lo que solicita 8 caracteres desde consola interactiva.
+   * Llama a `STDOUT 0 8`, mostrando los mismos caracteres por consola.
+
 ## Configs clave antes de correr
+
 
 ### 1. Ruta de los Scripts en Kernel Memory
 
