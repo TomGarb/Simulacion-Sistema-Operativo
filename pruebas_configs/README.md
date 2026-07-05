@@ -2,6 +2,38 @@
 
 Esta carpeta contiene las configuraciones específicas preparadas para cada una de las pruebas finales del Trabajo Práctico, parametrizadas de acuerdo a lo requerido por la cátedra.
 
+## Alcance de estas configuraciones
+
+Las carpetas `pruebas_configs/<prueba>/` son la fuente de configuración para las pruebas finales. Los archivos `.config` que viven en la raíz de cada módulo (`cpu/cpu.config`, `kernel_memory/kernel_memory.config`, etc.) quedan como defaults/base de desarrollo y no reemplazan a estas configuraciones por prueba.
+
+Los valores funcionales de cada prueba (algoritmos, delays, tamaños, puertos, `SEGMENT_MAX_SIZE`, cantidad de Memory Sticks y `LOG_LEVEL`) están fijados para coincidir con `docs/pruebas/PRUEBAS FINALES.md`. No los cambies para "acomodar" una corrida: si una prueba falla, primero revisá ejecución, orden de arranque, scripts `.prc` e IPs.
+
+## Ejecución local vs VMs
+
+Por defecto, estas configuraciones están preparadas para una ejecución local en una sola máquina usando `127.0.0.1`.
+
+Para correr en VMs o máquinas distintas, antes de levantar los módulos hay que reemplazar las IPs por direcciones alcanzables dentro de la red del laboratorio:
+
+- `IP_KERNEL_MEMORY`: IP real donde corre `kernel_memory`.
+- `IP_KERNEL_SCHEDULER`: IP real donde corre `kernel_scheduler`.
+- `IP_ESCUCHA`: IP que publica cada `memory_stick` para que `cpu` y `kernel_memory` puedan conectarse. No debe quedar en `127.0.0.1` si esos módulos corren en otra máquina.
+
+Podés usar el helper:
+
+```bash
+bash scripts/patch-test-ips.sh \
+  --test 4_PRUEBA_PMP \
+  --kernel-memory-ip 192.168.0.10 \
+  --kernel-scheduler-ip 192.168.0.11 \
+  --memory-stick-ip 192.168.0.12
+```
+
+Si todos los módulos corren en la misma VM pero no querés usar loopback:
+
+```bash
+bash scripts/patch-test-ips.sh --test 1_PRUEBA_BASE --all-same-ip 192.168.0.10
+```
+
 ## Compilación previa
 Asegúrate de compilar todo el proyecto antes de correr las pruebas:
 ```bash
