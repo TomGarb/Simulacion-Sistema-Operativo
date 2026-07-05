@@ -66,3 +66,6 @@ modules.order
 Module.symvers
 Mkfile.old
 dkms.conf
+
+# Local agent instructions
+AGENTS.md
