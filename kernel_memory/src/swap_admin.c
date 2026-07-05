@@ -3,6 +3,7 @@
 #include "globals.h"
 #include "traduccion.h"
 #include "conexion.h"
+#include "configuracion.h"
 
 #include <commons/collections/list.h>
 #include <stdlib.h>
@@ -494,4 +495,221 @@ void swap_admin_liberar_proceso(uint32_t pid) {
 
     free(key);
     pthread_mutex_unlock(&mutex_swap);
+}
+
+bool swap_admin_proceso_suspendido(uint32_t pid) {
+    pthread_mutex_lock(&mutex_swap);
+    char* key = key_pid(pid);
+    if (key == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        return false;
+    }
+    bool suspendido = dictionary_get(dic_segmentos_suspendidos, key) != NULL;
+    free(key);
+    pthread_mutex_unlock(&mutex_swap);
+    return suspendido;
+}
+
+t_resultado_memoria swap_admin_escribir_memoria_suspendida(uint32_t pid, uint32_t dir_logica, uint32_t tamanio, void* datos) {
+    uint32_t num_segmento   = dir_logica / memoria_config.SEGMENT_MAX_SIZE;
+    uint32_t desplazamiento = dir_logica % memoria_config.SEGMENT_MAX_SIZE;
+
+    pthread_mutex_lock(&mutex_swap);
+    if (fd_swap == -1 || swap_block_size == 0) {
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    char* key = key_pid(pid);
+    if (key == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    t_list* segmentos_swap = dictionary_get(dic_segmentos_suspendidos, key);
+    if (segmentos_swap == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    t_segmento_swap_info* info = NULL;
+    for (int i = 0; i < list_size(segmentos_swap); i++) {
+        t_segmento_swap_info* s = list_get(segmentos_swap, i);
+        if (s->id_segmento == num_segmento) {
+            info = s;
+            break;
+        }
+    }
+
+    if (info == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        log_error(logger, "PID %u (suspendido): segmento %u inexistente", pid, num_segmento);
+        return MEM_SEG_FAULT;
+    }
+
+    if (tamanio > UINT32_MAX - desplazamiento || desplazamiento + tamanio > info->tamanio) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        log_error(logger, "PID %u (suspendido): acceso fuera de limite en segmento %u", pid, num_segmento);
+        return MEM_SEG_FAULT;
+    }
+
+    void* bloque_buffer = malloc(swap_block_size > 0 ? swap_block_size : 1);
+    if (bloque_buffer == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    uint32_t escritos = 0;
+    while (escritos < tamanio) {
+        uint32_t pos = desplazamiento + escritos;
+        uint32_t block_idx = pos / swap_block_size;
+        uint32_t block_offset = pos % swap_block_size;
+        uint32_t tramo = swap_block_size - block_offset;
+        if (tramo > (tamanio - escritos)) {
+            tramo = tamanio - escritos;
+        }
+
+        if (block_idx >= (uint32_t) list_size(info->bloques)) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_SEG_FAULT;
+        }
+
+        uint32_t* bloque = list_get(info->bloques, block_idx);
+        if (bloque == NULL) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_ERROR;
+        }
+
+        if (tramo < swap_block_size) {
+            if (swap_leer_bloque(*bloque, bloque_buffer) != MEM_OK) {
+                free(bloque_buffer);
+                free(key);
+                pthread_mutex_unlock(&mutex_swap);
+                return MEM_ERROR;
+            }
+        }
+
+        memcpy((char*)bloque_buffer + block_offset, (char*)datos + escritos, tramo);
+
+        if (swap_escribir_bloque(*bloque, bloque_buffer) != MEM_OK) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_ERROR;
+        }
+
+        escritos += tramo;
+    }
+
+    log_info(logger, "## PID: %u - Escritura Swap - Dir. Fisica (bloque): %u - Tamaño: %u", pid, num_segmento, tamanio);
+
+    free(bloque_buffer);
+    free(key);
+    pthread_mutex_unlock(&mutex_swap);
+    return MEM_OK;
+}
+
+t_resultado_memoria swap_admin_leer_memoria_suspendida(uint32_t pid, uint32_t dir_logica, uint32_t tamanio, void* destino) {
+    uint32_t num_segmento   = dir_logica / memoria_config.SEGMENT_MAX_SIZE;
+    uint32_t desplazamiento = dir_logica % memoria_config.SEGMENT_MAX_SIZE;
+
+    pthread_mutex_lock(&mutex_swap);
+    if (fd_swap == -1 || swap_block_size == 0) {
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    char* key = key_pid(pid);
+    if (key == NULL) {
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    t_list* segmentos_swap = dictionary_get(dic_segmentos_suspendidos, key);
+    if (segmentos_swap == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    t_segmento_swap_info* info = NULL;
+    for (int i = 0; i < list_size(segmentos_swap); i++) {
+        t_segmento_swap_info* s = list_get(segmentos_swap, i);
+        if (s->id_segmento == num_segmento) {
+            info = s;
+            break;
+        }
+    }
+
+    if (info == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        log_error(logger, "PID %u (suspendido): segmento %u inexistente", pid, num_segmento);
+        return MEM_SEG_FAULT;
+    }
+
+    if (tamanio > UINT32_MAX - desplazamiento || desplazamiento + tamanio > info->tamanio) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        log_error(logger, "PID %u (suspendido): acceso fuera de limite en segmento %u", pid, num_segmento);
+        return MEM_SEG_FAULT;
+    }
+
+    void* bloque_buffer = malloc(swap_block_size > 0 ? swap_block_size : 1);
+    if (bloque_buffer == NULL) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_ERROR;
+    }
+
+    uint32_t leidos = 0;
+    while (leidos < tamanio) {
+        uint32_t pos = desplazamiento + leidos;
+        uint32_t block_idx = pos / swap_block_size;
+        uint32_t block_offset = pos % swap_block_size;
+        uint32_t tramo = swap_block_size - block_offset;
+        if (tramo > (tamanio - leidos)) {
+            tramo = tamanio - leidos;
+        }
+
+        if (block_idx >= (uint32_t) list_size(info->bloques)) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_SEG_FAULT;
+        }
+
+        uint32_t* bloque = list_get(info->bloques, block_idx);
+        if (bloque == NULL) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_ERROR;
+        }
+
+        if (swap_leer_bloque(*bloque, bloque_buffer) != MEM_OK) {
+            free(bloque_buffer);
+            free(key);
+            pthread_mutex_unlock(&mutex_swap);
+            return MEM_ERROR;
+        }
+
+        memcpy((char*)destino + leidos, (char*)bloque_buffer + block_offset, tramo);
+        leidos += tramo;
+    }
+
+    log_info(logger, "## PID: %u - Lectura Swap - Dir. Fisica (bloque): %u - Tamaño: %u", pid, num_segmento, tamanio);
+
+    free(bloque_buffer);
+    free(key);
+    pthread_mutex_unlock(&mutex_swap);
+    return MEM_OK;
 }

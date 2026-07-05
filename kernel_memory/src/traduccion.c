@@ -3,6 +3,7 @@
 #include "configuracion.h"
 #include "conexion.h"
 #include "notificaciones_scheduler.h"
+#include "swap_admin.h"
 #include <commons/collections/list.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -189,6 +190,10 @@ static t_resultado_memoria leer_de_stick(int fd, uint32_t stick_id, uint32_t dir
 
 t_resultado_memoria traduccion_escribir(uint32_t pid, uint32_t dir_logica,
                                         uint32_t tamanio, void* datos) {
+    if (swap_admin_proceso_suspendido(pid)) {
+        return swap_admin_escribir_memoria_suspendida(pid, dir_logica, tamanio, datos);
+    }
+
     uint32_t dir_fisica;
     t_resultado_memoria resultado_traduccion =
         traducir_direccion(pid, dir_logica, tamanio, &dir_fisica);
@@ -228,6 +233,23 @@ t_resultado_memoria traduccion_escribir_fisico(uint32_t dir_fisica,
 
 t_lectura_usuario traduccion_leer(uint32_t pid, uint32_t dir_logica, uint32_t tamanio) {
     t_lectura_usuario salida = { .resultado = MEM_ERROR, .datos = NULL, .tamanio = 0 };
+
+    if (swap_admin_proceso_suspendido(pid)) {
+        void* datos = malloc(tamanio > 0 ? tamanio : 1);
+        if (datos == NULL) {
+            return salida;
+        }
+        t_resultado_memoria res = swap_admin_leer_memoria_suspendida(pid, dir_logica, tamanio, datos);
+        if (res == MEM_OK) {
+            salida.resultado = MEM_OK;
+            salida.datos     = datos;
+            salida.tamanio   = tamanio;
+        } else {
+            salida.resultado = res;
+            free(datos);
+        }
+        return salida;
+    }
 
     uint32_t dir_fisica;
     t_resultado_memoria resultado_traduccion =

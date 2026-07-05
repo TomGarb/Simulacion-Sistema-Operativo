@@ -560,12 +560,20 @@ static void test_suspender_y_desuspender_con_swap(void) {
     assert(buscar_segmento(9, 0) == NULL);
     assert(administracion_memoria_espacio_libre() == 16);
 
+    char datos_actualizados[] = "WXYZ";
+    char esperados[] = "ABWXYZGH";
+    assert(traduccion_escribir(9, 2, 4, datos_actualizados) == MEM_OK);
+    t_lectura_usuario lectura_suspendida = traduccion_leer(9, 0, 8);
+    assert(lectura_suspendida.resultado == MEM_OK);
+    assert(memcmp(lectura_suspendida.datos, esperados, 8) == 0);
+    free(lectura_suspendida.datos);
+
     memset(fake_stick.memoria, 0, sizeof(fake_stick.memoria));
 
     assert(swap_admin_desuspender_proceso(9) == MEM_OK);
     t_lectura_usuario lectura = traduccion_leer(9, 0, 8);
     assert(lectura.resultado == MEM_OK);
-    assert(memcmp(lectura.datos, datos, 8) == 0);
+    assert(memcmp(lectura.datos, esperados, 8) == 0);
     free(lectura.datos);
 
     shutdown(stick_fd[0], SHUT_RDWR);
