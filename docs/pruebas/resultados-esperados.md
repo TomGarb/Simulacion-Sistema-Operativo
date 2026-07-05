@@ -1,158 +1,596 @@
-# Resultados esperados de pruebas preliminares y CI
+# Resultados esperados - Pruebas finales Plug & Pray
 
-Comportamiento esperado para las pruebas de catedra y los scripts de integracion automatizada del repo. Usar este documento para contrastar logs y estados de procesos.
+Este documento toma como fuente principal `docs/pruebas/PRUEBAS FINALES.md` y baja cada prueba a una guia operativa: que levantar, en que terminal, que configuracion minima usar y que mirar en logs.
 
----
-
-## 1. Prueba 1: Planificacion preliminar
-
-* **Script inicial:** `PLANI_PRE_0.prc` del repo `plug-n-pray-pruebas`.
-* **Parámetro Base:** `SUSPENSION_TIMEOUT = 25000` (alto, para evitar suspensión involuntaria inicial) o menor a `20000` si se quiere validar la suspensión de `PLANI_PRE_1`.
-
-### Secuencia del Proceso Inicial (`PID 0` / `PLANI_PRE_0.prc`)
-1. El Kernel Scheduler crea el proceso inicial `PLANI_PRE_0` (PID 0) en estado `NEW` y pasa a `READY` y luego a `EXEC`.
-2. `PID 0` ejecuta sus instrucciones secuenciales `INIT_PROC` e inicializa 5 procesos en este orden:
-   * `PID 1` -> script `PLANI_PRE_1.prc` con prioridad 3.
-   * `PID 2` -> script `PLANI_PRE_1.prc` con prioridad 3.
-   * `PID 3` -> script `PLANI_PRE_2.prc` con prioridad 2.
-   * `PID 4` -> script `PLANI_PRE_2.prc` con prioridad 2.
-   * `PID 5` -> script `PLANI_PRE_3.prc` con prioridad 1.
-3. `PID 0` ejecuta `EXIT` y finaliza su ejecución de forma normal.
+> Regla mental: NO estamos probando "que arranque algo". Estamos probando conceptos del enunciado: conexion distribuida, planificacion, MMU/segmentacion, compactacion, suspension/desuspension, IO y mutex con herencia de prioridades. Si el log no prueba el concepto, todavia no probaste nada.
 
 ---
 
-### Comportamiento segun el algoritmo de planificacion
+## 0. Preparacion comun para todas las pruebas
 
-#### **Caso A: FIFO (First In, First Out)**
-* Los procesos se ejecutan en el orden exacto en que ingresaron a la cola de `READY`:
-  1. `PID 1` (corre, hace `SLEEP 20000` y pasa a `BLOCK`).
-  2. `PID 2` (corre, hace `SLEEP 20000` y pasa a `BLOCK`).
-  3. `PID 3` (corre su bucle completo de 50 ciclos de cómputo y finaliza con `EXIT`).
-  4. `PID 4` (corre su bucle completo de 50 ciclos de cómputo y finaliza con `EXIT`).
-  5. `PID 5` (corre sus asignaciones, hace `SLEEP 100` y pasa a `BLOCK`).
-* Las prioridades (1, 2, 3) no tienen ninguna injerencia en el orden de ejecución.
+### Repos y paths
 
-#### **Caso B: RR (Round Robin)**
-* Igual que FIFO, pero `PID 3` y `PID 4` (procesos CPU-bound) serán desalojados periódicamente cada vez que expire su quantum (`RR_QUANTUM`), volviendo al final de la cola de `READY`.
-* Debes observar en los logs de CPU y Scheduler la rotación constante entre `PID 3` y `PID 4` hasta que ambos finalicen.
+Las pruebas finales usan scripts del repo hermano:
 
-#### **Caso C: CMN (Colas Multinivel)**
-Las prioridades (donde 1 es la más prioritaria, y 3 es la menos prioritaria) determinan qué cola se ejecuta primero.
+```text
+../plug-n-pray-pruebas
+```
 
-1. **Sin Preempción (`QUEUE_PREEMPTION = FALSE`):**
-   * El scheduler buscará siempre procesos en la cola más prioritaria disponible (Cola 1 -> `PID 5`).
-   * `PID 5` se ejecuta, hace `SLEEP 100` y se bloquea.
-   * Al estar la Cola 1 vacía (bloqueado), el scheduler pasa a la Cola 2 (`PID 3` y `PID 4`).
-   * `PID 3` se ejecuta hasta terminar (ya que no hay desalojo entre colas). Luego `PID 4` se ejecuta hasta terminar.
-   * Finalmente, se ejecutan `PID 1` y `PID 2` (prioridad 3) cuando despierten de sus sleeps.
+En `kernel_memory/*.config` completar:
 
-2. **Con Preempción (`QUEUE_PREEMPTION = TRUE`):**
-   * `PID 5` (prioridad 1) se ejecuta y pasa a `BLOCK` por `SLEEP 100`.
-   * El scheduler manda a ejecutar `PID 3` (prioridad 2).
-   * Cuando `PID 5` despierta (pasa a `READY` en Cola 1), como su prioridad es mayor a la de `PID 3` ($1 < 2$), el scheduler debe **desalojar a `PID 3` inmediatamente** enviando una interrupción a la CPU.
-   * `PID 3` es desalojado y vuelve a `READY`. `PID 5` toma el control de la CPU.
+```properties
+SCRIPTS_BASEPATH=/ruta/absoluta/o/relativa/a/plug-n-pray-pruebas
+LOG_LEVEL=INFO
+```
 
-#### **Caso D: Suspensión de Procesos (Mediano Plazo)**
-* Si configuras `SUSPENSION_TIMEOUT = 10000` (10 segundos):
-* Como `PID 1` y `PID 2` solicitan `SLEEP 20000` (20 segundos), al pasar 10 segundos bloqueados, el Kernel Scheduler debe moverlos al estado `SUSP. BLOCK`.
-* Se debe solicitar al Kernel Memory liberar sus recursos enviando sus datos a SWAP.
-* Al despertar, pasarán a `SUSP. READY` y luego a `READY` cuando haya espacio libre en la memoria.
+Si copias scripts al repo local, respeta exactamente los nombres (`PLANI_PRE_0.prc`, `PCP.prc`, `PLANI_MEM.prc`, `PMP.prc`, `PHP.prc`, etc.).
 
-#### **Verificación de Registros (`PID 5` / `PLANI_PRE_3.prc`):**
-* Este proceso carga registros específicos: AX=1, BX=2, CX=3, DX=4, EAX=1001, EBX=1001...
-* Se bloquea con `SLEEP 100`.
-* **Resultado Esperado:** Al reanudarse en la CPU tras el sleep, los logs de ejecución de instrucciones deben mostrar que los valores de los registros se mantuvieron intactos.
+### Prioridades
 
----
+En estas pruebas, menor numero significa mayor prioridad:
 
-## 2. Prueba 2: Memoria preliminar
+```text
+prioridad 0 > prioridad 1 > prioridad 2 > prioridad 3 > ...
+```
 
-* **Script inicial:** `MEMORIA_PRE_0.prc` del repo `plug-n-pray-pruebas`.
-* **Parámetro Base:** `SEGMENT_MAX_SIZE = 128` en `kernel_memory.config`, y al menos 1 `Memory Stick` de 256 bytes conectado.
+Por eso, en `CMN`, una cola `1` debe poder desalojar una cola `2`, y una cola `0` debe desalojar a todas las demas si `QUEUE_PREEMPTION=TRUE`.
 
-### Secuencia del Proceso `PID 1` (`MEMORIA_PRE_3.prc`)
-* Es el primer proceso iniciado por `MEMORIA_PRE_0`.
-* Reserva el Segmento 0 con tamaño **16 bytes**.
-* Intenta escribir el registro `EAX` (4 bytes) en la dirección lógica 16.
-* **Resultado Esperado:** La MMU calcula:
-  $$\text{Segmento} = \lfloor 16 / 128 \rfloor = 0$$
-  $$\text{Desplazamiento} = 16 \pmod{128} = 16$$
-  Validación de límite: $\text{Desplazamiento} (16) + \text{Tamaño de Escritura} (4) = 20 > \text{Tamaño Segmento} (16)$.
-* Al exceder el tamaño asignado, la CPU detiene la ejecución y reporta un fallo de segmentación.
-* **Log del Scheduler:** `## (1) finalizó su ejecución con motivo de Error: Segmentation Fault (SEG_FAULT)`
+### Terminales base
 
----
+Orden recomendado. La idea es que la CPU arranque al final, cuando Scheduler, Kernel Memory y Memory Sticks ya estan disponibles.
 
-### Secuencia del Proceso `PID 2` (`MEMORIA_PRE_1.prc`)
-1. Realiza `MEM_ALLOC` de 4 segmentos de 32 bytes cada uno (segmentos 0, 1, 2 y 3).
-   * La memoria del Memory Stick (256 bytes) queda ocupada de la siguiente forma (asumiendo asignación contigua inicial):
-     `[Seg 0: 0-31] [Seg 1: 32-63] [Seg 2: 64-95] [Seg 3: 96-127] [Libre: 128-255]`
-2. Escribe el valor 10 (`AX=10`) en las direcciones lógicas 0, 128, 256 y 384.
-   * Dirección 0 -> Segmento 0, Offset 0.
-   * Dirección 128 -> Segmento 1, Offset 0.
-   * Dirección 256 -> Segmento 2, Offset 0.
-   * Dirección 384 -> Segmento 3, Offset 0.
-3. Ejecuta `MEM_FREE 0` y `MEM_FREE 2`.
-   * Los segmentos 0 y 2 se liberan, dejando huecos libres en la memoria física:
-     `[Hueco Libre: 0-31] [Seg 1: 32-63] [Hueco Libre: 64-95] [Seg 3: 96-127] [Libre: 128-255]`
-4. Tras un `SLEEP 5000`, ejecuta `MEM_ALLOC 4 128` (segmento 4 de 128 bytes).
-   * **Algoritmo BEST/WORST FIT:** El segmento 4 (128 bytes) se ubica en el hueco final libre (`128-255`), que es el único de tamaño suficiente.
-5. Asigna `DI = 512` y ejecuta `MOV_OUT AX` para escribir en la dirección lógica 512 ($\text{Segmento 4}, \text{Offset } 0$).
-6. Lee los valores de las direcciones lógicas 128 (Seg 1), 384 (Seg 3) y 512 (Seg 4) y valida que todos contengan el valor `10` original.
+| Terminal | PC/VM sugerida | Modulo | Comando base |
+| --- | --- | --- | --- |
+| T1 | PC2 Memoria | Kernel Memory | `./kernel_memory/bin/kernel_memory kernel_memory/kernel_memory.config` |
+| T2 | PC2 Memoria | Swap | `./swap/bin/swap swap/swap.config` |
+| T3..T6 | PC3 Hardware | Memory Stick(s) | `./memory_stick/bin/memory_stick memory_stick/ms_N.config <tamano>` |
+| T7 | PC1 Coordinacion | Kernel Scheduler | `./kernel_scheduler/bin/kernel_scheduler kernel_scheduler/kernel_scheduler.config <SCRIPT_INICIAL>` |
+| T8 | PC1 Coordinacion | IO SLEEP | `./io/bin/io io/io.config SLEEP` |
+| T9 | PC1 Coordinacion | IO STDIN | `./io/bin/io io/io.config STDIN` |
+| T10 | PC1 Coordinacion | IO STDOUT | `./io/bin/io io/io.config STDOUT` |
+| T11 | PC1 Coordinacion | CPU 0 | `./cpu/bin/cpu cpu/cpu_0.config 0` |
+
+No todas las pruebas necesitan STDIN/STDOUT. Si un script no usa esas instrucciones, podes no levantarlas.
+
+### Logs minimos a revisar
+
+| Modulo | Que debe mostrar |
+| --- | --- |
+| Kernel Memory | conexion de Scheduler, CPU, Swap y Memory Sticks; creacion de procesos; creacion/liberacion de segmentos; compactacion cuando corresponda. |
+| Kernel Scheduler | transiciones `NEW -> READY -> EXEC`, bloqueos, suspension/desuspension, desalojos, mutex, cambios de prioridad y motivo final de cada PID. |
+| CPU | `FETCH`, instruccion ejecutada, MMU, interrupciones por quantum/prioridad/compactacion. |
+| IO | pedido atendido (`SLEEP`, `STDIN`, `STDOUT`) y finalizacion de IO. |
+| Memory Stick | lecturas/escrituras fisicas. |
+| Swap | escrituras/lecturas de bloques cuando haya suspension. |
+
+### Limpieza entre pruebas
+
+Despues de cada prueba:
+
+1. Cortar todos los modulos.
+2. Reiniciar logs si queres evitar mezcla de evidencia.
+3. Revisar que no queden procesos viejos escuchando en los mismos puertos.
+4. Cambiar solo los valores de config indicados para la siguiente prueba.
 
 ---
 
-### Secuencia del Proceso `PID 3` (`MEMORIA_PRE_2.prc`)
-1. Reserva el segmento 0 de 64 bytes.
-2. Ejecuta `STDIN 0 8` (dirección lógica 0, tamaño 8 bytes).
-   * **Resultado Esperado:** La consola de I/O de tipo STDIN debe pedir al usuario que ingrese 8 caracteres. Supongamos que el usuario ingresa `"HOLA SO"`.
-   * El texto se guarda en el Memory Stick en la dirección física de base del segmento 0.
-3. Tras varios `NOOP`, ejecuta `STDOUT 0 8`.
-   * **Resultado Esperado:** La consola de I/O de tipo STDOUT debe leer del Memory Stick la dirección física asociada a la dirección lógica 0 e imprimir por pantalla `"HOLA SO"`.
-4. El proceso libera el segmento 0 y finaliza normalmente.
+## 1. Prueba Base
+
+### Objetivo
+
+Validar que el TP completo corre distribuido, conecta todos los modulos y puede ejecutar dos scripts base: uno de planificacion y otro de memoria.
+
+### Configuracion final
+
+`KernelScheduler.config`:
+
+```properties
+LOG_LEVEL=INFO
+PLANIFICATION_ALGORITHM=CMN
+QUEUES_ALGORITHMS=[FIFO,RR,FIFO,RR]
+RR_QUANTUM=600
+QUEUE_PREEMPTION=TRUE
+SUSPENSION_TIMEOUT=60000
+```
+
+`KernelMemory.config`:
+
+```properties
+LOG_LEVEL=INFO
+SEGMENT_MAX_SIZE=256
+ALLOCATION_STRATEGY=BEST
+INSTRUCTION_DELAY=250
+COMPACTION_DELAY=30000
+SCRIPTS_BASEPATH=../plug-n-pray-pruebas
+```
+
+Memory Stick:
+
+```text
+1 Memory Stick de 256 bytes
+MEMORY_DELAY=1500
+```
+
+### Que levantar
+
+Para `PLANI_PRE_0.prc`:
+
+| Terminal | Modulo |
+| --- | --- |
+| T1 | Kernel Memory |
+| T2 | Swap |
+| T3 | Memory Stick 256 |
+| T7 | Kernel Scheduler con `PLANI_PRE_0.prc` |
+| T8 | IO `SLEEP` |
+| T11 | CPU 0 |
+
+Para `MEMORIA_PRE_0.prc`, reiniciar limpio y levantar ademas:
+
+| Terminal | Modulo |
+| --- | --- |
+| T9 | IO `STDIN` |
+| T10 | IO `STDOUT` |
+
+### Resultado esperado - `PLANI_PRE_0.prc`
+
+El script inicial crea cinco procesos:
+
+| PID esperado | Script | Prioridad | Comportamiento esperado |
+| --- | --- | ---: | --- |
+| 0 | `PLANI_PRE_0.prc` | inicial | crea hijos y finaliza por `SUCCESS`. |
+| 1 | `PLANI_PRE_1.prc` | 3 | ejecuta `SLEEP 20000` dos veces y finaliza. |
+| 2 | `PLANI_PRE_1.prc` | 3 | igual a PID 1. |
+| 3 | `PLANI_PRE_2.prc` | 2 | bucle CPU-bound y finaliza. |
+| 4 | `PLANI_PRE_2.prc` | 2 | igual a PID 3. |
+| 5 | `PLANI_PRE_3.prc` | 1 | prioridad mas alta; duerme varias veces y debe conservar registros al volver. |
+
+Que mirar:
+
+- Kernel Memory registra `Proceso Creado` para PIDs 0..5.
+- Kernel Scheduler registra creacion, paso a READY/EXEC y finalizacion `SUCCESS` de todos los procesos.
+- Con `CMN` + `QUEUE_PREEMPTION=TRUE`, cuando PID 5 vuelve de `SLEEP`, puede desalojar a procesos de prioridad 2 o 3.
+- CPU muestra ejecucion de `INIT_PROC`, `SLEEP`, `SUB`, `JNZ`, `SET` y `EXIT`.
+- En PID 5, los registros seteados antes del `SLEEP` deben seguir coherentes cuando el proceso vuelve a CPU. Si se pierden registros, el contexto no se esta persistiendo/restaurando bien.
+
+### Resultado esperado - `MEMORIA_PRE_0.prc` en Base
+
+OJO: esta corrida usa `SEGMENT_MAX_SIZE=256` porque asi lo indica la prueba final Base. No arrastres ciegamente el desglose viejo de memoria preliminar con `SEGMENT_MAX_SIZE=128`.
+
+El script inicial crea:
+
+| PID esperado | Script | Resultado esperado con config Base |
+| --- | --- | --- |
+| 0 | `MEMORIA_PRE_0.prc` | crea hijos y finaliza por `SUCCESS`. |
+| 1 | `MEMORIA_PRE_3.prc` | `SEG_FAULT`: reserva segmento 0 de 16 bytes y escribe 4 bytes desde direccion logica 16; offset 16 + 4 excede el limite 16. |
+| 2 | `MEMORIA_PRE_1.prc` | en este repo, con `SEGMENT_MAX_SIZE=256`, el primer `MOV_OUT` a dir logica 0 entra, pero el siguiente `MOV_OUT` a dir logica 128 traduce a segmento 0 offset 128; como el segmento 0 mide 32 bytes, debe terminar por `SEG_FAULT`. Esto NO coincide con el desglose preliminar clasico de 128. |
+| 3 | `MEMORIA_PRE_2.prc` | pide STDIN de 8 bytes, luego STDOUT de los mismos bytes y finaliza si IO/memoria responden bien. |
+
+Que mirar:
+
+- `STDIN` pide 8 caracteres.
+- `STDOUT` imprime exactamente lo leido para PID 3.
+- Los `SEG_FAULT` deben explicarse por MMU/limite de segmento, no por caida de modulo.
+- No debe haber `BSOD`, desconexiones o errores de conexion.
 
 ---
 
-## 3. Pruebas de integracion de CI (`scripts/ci/`)
+## 2. Prueba Planificacion Corto Plazo
 
-Estas pruebas son los escenarios oficiales automatizados que la cátedra utiliza para evaluar las entregas del TP a través del pipeline de integración.
+### Objetivo
 
-### A. Checkpoint 2 (`scripts/ci/integration-cp2.sh`)
-Esta prueba corre con planificación **Round Robin** (`RR_QUANTUM=100`) y ejecuta el script `init.pseudo` (PID 0) y su hijo `child.pseudo` (PID 1):
+Validar desalojo por prioridad en planificacion de corto plazo con `CMN`.
 
-1. **Escritura y Lectura de Memoria:**
-   * PID 0 reserva el segmento 0 (64 bytes).
-   * Ejecuta `STDOUT` en dirección lógica 32 para leer 4 bytes.
-   * Ejecuta `STDIN` en direccion logica 60 para escribir 4 bytes (enviando `"wxyz"` por consola).
-   * **Logs Esperados:**
-     * `## PID: 0 - Segmento Creado 0 - Tamaño: 64`
-     * `## PID: 0 - Lectura - Dir. Física: 32 - Tamaño: 4`
-     * `## PID: 0 - Escritura - Dir. Física: 60 - Tamaño: 4`
-2. **Mutex y Bloqueo:**
-   * PID 0 crea y adquiere `LOCK_A`, ejecuta `SLEEP 20` y luego lo libera.
-   * **Logs Esperados:**
-     * `## (0) Toma el Mutex LOCK_A`
-     * `## (0) Libera el Mutex LOCK_A`
-3. **Creación de Proceso Hijo:**
-   * PID 0 crea a PID 1 (`child.pseudo`) con prioridad 1. Ambos terminan exitosamente (`SUCCESS`).
+### Configuracion final
+
+`KernelScheduler.config`:
+
+```properties
+LOG_LEVEL=INFO
+PLANIFICATION_ALGORITHM=CMN
+QUEUES_ALGORITHMS=[FIFO,RR,RR,RR]
+RR_QUANTUM=1500
+QUEUE_PREEMPTION=TRUE
+SUSPENSION_TIMEOUT=35000
+```
+
+`KernelMemory.config`:
+
+```properties
+LOG_LEVEL=INFO
+SEGMENT_MAX_SIZE=256
+ALLOCATION_STRATEGY=BEST
+INSTRUCTION_DELAY=500
+COMPACTION_DELAY=30000
+SCRIPTS_BASEPATH=../plug-n-pray-pruebas
+```
+
+Memory Stick:
+
+```text
+1 Memory Stick de 256 bytes
+MEMORY_DELAY=1500
+```
+
+### Que levantar
+
+| Terminal | Modulo |
+| --- | --- |
+| T1 | Kernel Memory |
+| T2 | Swap |
+| T3 | Memory Stick 256 |
+| T7 | Kernel Scheduler con `PCP.prc` |
+| T8 | IO `SLEEP` |
+| T11 | CPU 0 |
+
+### Scripts involucrados
+
+`PCP.prc` crea:
+
+| Script | Prioridad | Idea de la prueba |
+| --- | ---: | --- |
+| `PCP_1.prc` x4 | 3 | procesos de baja prioridad con loop (`SET PC 0`). |
+| `PCP_2.prc` x2 | 2 | procesos intermedios con sleeps. |
+| `PCP_3.prc` x1 | 1 | proceso de mayor prioridad con sleeps y loop. |
+
+### Resultado esperado
+
+Que tiene que pasar:
+
+1. Primero aparece carga de prioridad 3.
+2. Cuando entran procesos prioridad 2, deben tener preferencia sobre prioridad 3.
+3. Cuando entra el proceso prioridad 1, debe poder desalojar al proceso menos prioritario que esta ejecutando.
+4. En los logs del Scheduler debe verse el desalojo por cola mas prioritaria, con forma equivalente a:
+
+```text
+## (<pid_desalojado>) Prioridad: <p_actual> - Desalojado por cola mas prioritaria por el proceso <pid_nuevo> con prioridad <p_nueva>
+```
+
+Que NO esperar:
+
+- No uses esta prueba como prueba de finalizacion limpia de todos los procesos: `PCP_1.prc` y `PCP_3.prc` tienen loops con `SET PC 0` para sostener carga. Cortala manualmente cuando hayas verificado el desalojo.
+- No alcanza con ver `READY -> EXEC`. El concepto a probar es que una cola mas prioritaria interrumpe a una menos prioritaria.
 
 ---
 
-### B. Checkpoint 3 (`scripts/ci/integration-cp3.sh`)
-Esta prueba valida la **Planificación CMN (Colas Multinivel)**, el **Desalojo Prioritario** y la **Herencia de Prioridades (Priority Inheritance)**:
+## 3. Prueba Memoria
 
-1. **Configuración inicial:**
-   * Se definen 3 colas de prioridades (`[FIFO, RR, FIFO]`) con `QUEUE_PREEMPTION=TRUE`.
-   * PID 0 (`init.pseudo`) crea a:
-     * `PID 1` (`low_owner.pseudo`) con prioridad 2.
-     * `PID 2` (`low_worker.pseudo`) con prioridad 2.
-   * PID 1 toma el Mutex `LOCK_A` y entra en un bucle infinito local (`SET AX 1`, `JNZ AX 2`).
-2. **Desalojo y Bloqueo por Mutex:**
-   * PID 0 crea a `PID 3` (`high_waiter.pseudo`) con prioridad 0 (máxima prioridad).
-   * Al crearse `PID 3`, desaloja de inmediato a cualquier proceso menos prioritario que esté en CPU.
-   * **Log Esperado:** `## (X) Prioridad: Y - Desalojado por cola más prioritaria por el proceso 3 con prioridad 0`
-   * `PID 3` intenta ejecutar `MUTEX_LOCK LOCK_A`. Como el Mutex pertenece a `PID 1` (de prioridad menor), `PID 3` se bloquea.
-3. **Herencia de Prioridad:**
-   * Al bloquearse `PID 3` (prioridad 0), `PID 1` (dueño de `LOCK_A`) debe heredar temporalmente la prioridad 0 para poder terminar rápido y liberar el mutex.
-   * **Log Esperado:** `## 1 Cambio de prioridad: 2 - 0`
-   * Esto permite a `PID 1` ejecutarse por sobre `PID 2` (que sigue en prioridad 2) y resolver la sección crítica.
+### Objetivo
+
+Validar asignacion de huecos libres, compactacion y preservacion de datos despues de compactar.
+
+### Configuracion final
+
+`KernelScheduler.config`:
+
+```properties
+LOG_LEVEL=INFO
+PLANIFICATION_ALGORITHM=RR
+RR_QUANTUM=1500
+QUEUE_PREEMPTION=TRUE
+SUSPENSION_TIMEOUT=35000
+```
+
+`KernelMemory.config` primera corrida:
+
+```properties
+LOG_LEVEL=INFO
+SEGMENT_MAX_SIZE=128
+ALLOCATION_STRATEGY=BEST
+INSTRUCTION_DELAY=500
+COMPACTION_DELAY=30000
+SCRIPTS_BASEPATH=../plug-n-pray-pruebas
+```
+
+Repetir la prueba cambiando solo:
+
+```properties
+ALLOCATION_STRATEGY=WORST
+```
+
+Memory Sticks:
+
+```text
+4 Memory Sticks: 16, 32, 64 y 128 bytes
+MEMORY_DELAY=1500 en todos
+```
+
+Aunque el documento final repite nombres `MemoryStick_1`/`MemoryStick_2`, para esta prueba la lectura practica es: levanta cuatro procesos `memory_stick`, cada uno con puerto propio y tamano `16`, `32`, `64`, `128`.
+
+### Que levantar
+
+| Terminal | Modulo |
+| --- | --- |
+| T1 | Kernel Memory |
+| T2 | Swap |
+| T3 | Memory Stick 16 |
+| T4 | Memory Stick 32 |
+| T5 | Memory Stick 64 |
+| T6 | Memory Stick 128 |
+| T7 | Kernel Scheduler con `PLANI_MEM.prc` |
+| T11 | CPU 0 |
+
+No necesitas IO para `PLANI_MEM.prc`.
+
+### Resultado esperado
+
+`PLANI_MEM.prc` hace, en orden:
+
+| Paso | Accion | Que validar |
+| --- | --- | --- |
+| 1 | `MEM_ALLOC 0 64` y escribe `64` en dir logica 0 | segmento 0 creado y escritura fisica exitosa. |
+| 2 | `MEM_ALLOC 1 32` y escribe `65` en dir logica 128 | segmento 1 creado; con `SEGMENT_MAX_SIZE=128`, dir 128 = segmento 1 offset 0. |
+| 3 | `MEM_ALLOC 2 16` y escribe `66` en dir logica 256 | segmento 2 creado. |
+| 4 | `MEM_ALLOC 3 32` y escribe `67` en dir logica 384 | segmento 3 creado. |
+| 5 | `MEM_ALLOC 4 64` y escribe `68` en dir logica 512 | segmento 4 creado. |
+| 6 | `MEM_FREE 0` | queda un hueco libre al inicio. |
+| 7 | `MEM_ALLOC 5 32` y escribe `69` en dir logica 640 | la ubicacion depende de BEST/WORST. |
+| 8 | `MEM_ALLOC 6 48` y escribe `70` en dir logica 768 | en una estrategia debe requerir compactacion. |
+| 9 | `MOV_IN` sobre dirs 128, 256, 384, 512, 640, 768 | deben leerse los mismos valores escritos antes/despues de compactar. |
+
+### Diferencia BEST vs WORST
+
+Con memoria total 240 bytes y `SEGMENT_MAX_SIZE=128`:
+
+- En `BEST`, despues de liberar segmento 0, el alloc de 32 tiende a ocupar el hueco exacto final de 32; el alloc de 48 todavia entra en el hueco inicial de 64. Puede no compactar.
+- En `WORST`, el alloc de 32 puede partir el hueco grande de 64, dejando huecos separados de 32 y 32; el alloc de 48 no entra en ningun hueco individual aunque haya espacio total. Ahi debe compactar.
+
+Resultado final exigido por catedra:
+
+- En una de las dos estrategias se observa compactacion.
+- Kernel Memory loguea inicio y fin de compactacion:
+
+```text
+## Inicio de compactacion
+## Fin de compactacion
+```
+
+- Kernel Scheduler tambien se entera de la compactacion y detiene/desaloja lo necesario mientras dure.
+- Despues de compactar, las lecturas devuelven los valores correctos. Si despues de compactar cambian valores, la compactacion movio bytes pero no actualizo bases/tablas correctamente. ESO ES GRAVE.
+
+---
+
+## 4. Prueba Planificacion Mediano Plazo
+
+### Objetivo
+
+Validar bloqueo por IO, suspension a `SUSP. BLOCK`, desuspension a `SUSP. READY/READY`, uso de Swap y desbloqueo correcto.
+
+### Configuracion final
+
+`KernelScheduler.config`:
+
+```properties
+LOG_LEVEL=INFO
+PLANIFICATION_ALGORITHM=CMN
+QUEUES_ALGORITHMS=[FIFO,FIFO,FIFO,FIFO]
+RR_QUANTUM=1500
+QUEUE_PREEMPTION=TRUE
+SUSPENSION_TIMEOUT=10000
+```
+
+`KernelMemory.config`:
+
+```properties
+LOG_LEVEL=INFO
+SEGMENT_MAX_SIZE=128
+ALLOCATION_STRATEGY=BEST
+INSTRUCTION_DELAY=500
+COMPACTION_DELAY=30000
+SCRIPTS_BASEPATH=../plug-n-pray-pruebas
+```
+
+Memory Sticks:
+
+```text
+4 Memory Sticks: 16, 16, 32 y 64 bytes
+MEMORY_DELAY=1500 en todos
+```
+
+### Que levantar
+
+| Terminal | Modulo |
+| --- | --- |
+| T1 | Kernel Memory |
+| T2 | Swap |
+| T3 | Memory Stick 16 |
+| T4 | Memory Stick 16 |
+| T5 | Memory Stick 32 |
+| T6 | Memory Stick 64 |
+| T7 | Kernel Scheduler con `PMP.prc` |
+| T8 | IO `SLEEP` |
+| T9 | IO `STDIN` |
+| T10 | IO `STDOUT` |
+| T11 | CPU 0 |
+
+### Entrada manual
+
+Cada vez que `STDIN` pida texto, ingresar 16 caracteres para respetar el tamano solicitado por los scripts. Ejemplos utiles:
+
+```text
+AAAABBBBCCCCDDDD
+EEEEFFFFGGGGHHHH
+1111222233334444
+5555666677778888
+```
+
+### Scripts involucrados
+
+| Script | Que hace |
+| --- | --- |
+| `PMP.prc` | crea procesos con pausas entre `INIT_PROC`. |
+| `PMP_1.prc` | reserva 64 bytes, hace cuatro `STDIN` de 16 bytes, duerme 60000 ms y luego hace cuatro `STDOUT`. |
+| `PMP_2.prc` | reserva 32 bytes, hace dos `STDIN`, duerme 30000 ms, luego `STDOUT`. |
+| `PMP_3.prc` | igual a `PMP_2.prc`. |
+| `PMP_4.prc` | reserva cuatro segmentos de 32 bytes, duerme y libera gradualmente. |
+
+### Resultado esperado
+
+Que mirar:
+
+- Los procesos que quedan bloqueados mas de `SUSPENSION_TIMEOUT=10000` pasan de `BLOCK` a `SUSP. BLOCK`.
+- Kernel Scheduler solicita a Kernel Memory suspender esos procesos.
+- Kernel Memory mueve datos a Swap; Swap loguea escrituras de bloques.
+- Cuando termina la IO o vuelve a haber memoria disponible, el proceso pasa a `SUSP. READY` y luego a `READY`.
+- Los `STDOUT` deben imprimir el mismo contenido ingresado por `STDIN` antes de la suspension.
+
+Logs conceptuales esperados:
+
+```text
+## (<pid>) Pasa del estado BLOCK al estado SUSP. BLOCK
+## (<pid>) finaliz IO y pasa a READY / SUSP. READY
+## Escritura del bloque: <n>
+## Lectura del bloque: <n>
+```
+
+Si el proceso vuelve pero imprime basura, el problema no es IO: el problema es persistencia de memoria/contexto durante suspension. No maquilles eso con sleeps mas grandes; hay que arreglar el contrato Scheduler-Memory-Swap.
+
+---
+
+## 5. Prueba Herencia de Prioridades
+
+### Objetivo
+
+Validar mutexes y herencia temporal de prioridades. El dueno de un mutex debe heredar la prioridad del proceso mas prioritario que esta esperando por ese mutex.
+
+### Configuracion final
+
+`KernelScheduler.config`:
+
+```properties
+LOG_LEVEL=INFO
+PLANIFICATION_ALGORITHM=CMN
+QUEUES_ALGORITHMS=[FIFO,FIFO,FIFO,FIFO,FIFO,FIFO]
+RR_QUANTUM=1500
+QUEUE_PREEMPTION=TRUE
+SUSPENSION_TIMEOUT=10000
+```
+
+`KernelMemory.config`:
+
+```properties
+LOG_LEVEL=INFO
+SEGMENT_MAX_SIZE=128
+ALLOCATION_STRATEGY=BEST
+INSTRUCTION_DELAY=500
+COMPACTION_DELAY=30000
+SCRIPTS_BASEPATH=../plug-n-pray-pruebas
+```
+
+Memory Sticks:
+
+```text
+2 Memory Sticks: 16 y 16 bytes
+MEMORY_DELAY=1500 en ambos
+```
+
+### Que levantar
+
+| Terminal | Modulo |
+| --- | --- |
+| T1 | Kernel Memory |
+| T2 | Swap |
+| T3 | Memory Stick 16 |
+| T4 | Memory Stick 16 |
+| T7 | Kernel Scheduler con `PHP.prc` |
+| T8 | IO `SLEEP` |
+| T11 | CPU 0 |
+
+No necesitas STDIN/STDOUT.
+
+### Scripts involucrados
+
+`PHP.prc` crea tres mutexes y procesos con prioridades 5, 4, 3, 2 y 1.
+
+| Script | Prioridad | Rol |
+| --- | ---: | --- |
+| `PHP_1.prc` | 5 | toma `MUTEX_1`, trabaja, duerme y libera. |
+| `PHP_2.prc` | 4 | luego toma `MUTEX_2`, trabaja, duerme y libera. |
+| `PHP_3.prc` x5 | 3 | procesos que quedan vivos mas tiempo; usan `MUTEX_3`. |
+| `PHP_4.prc` | 2 | espera y luego intenta tomar `MUTEX_1`. |
+| `PHP_5.prc` | 1 | espera y luego intenta tomar `MUTEX_2`. |
+
+### Resultado esperado
+
+Que mirar:
+
+1. Se crean `MUTEX_1`, `MUTEX_2`, `MUTEX_3`.
+2. Un proceso de baja prioridad toma un mutex.
+3. Mas tarde, un proceso de mayor prioridad intenta tomar ese mismo mutex y queda bloqueado.
+4. El dueno del mutex hereda temporalmente la prioridad mas alta.
+5. Cuando libera el mutex, el dueno debe recuperar su prioridad base o recalcular su prioridad efectiva segun otros waiters.
+
+Logs esperados:
+
+```text
+## (<pid>) Toma el Mutex MUTEX_1
+## <pid_dueno> Cambio de prioridad: <base> - <heredada>
+## (<pid_dueno>) Libera el Mutex MUTEX_1
+## <pid_dueno> Cambio de prioridad: <heredada> - <base>
+```
+
+Para `MUTEX_2` debe pasar el mismo concepto con `PHP_2` y `PHP_5`.
+
+La prueba final pide esperar hasta que solo queden procesos creados a partir de `PHP_3.prc`. Eso significa:
+
+- `PHP_1`, `PHP_2`, `PHP_4` y `PHP_5` ya resolvieron sus mutexes y finalizaron.
+- Los `PHP_3` pueden seguir vivos/looping; no confundas eso con falla.
+
+Si nunca ves cambio de prioridad, no hay herencia. Si ves cambio pero el dueno no corre antes que procesos menos importantes, la herencia esta calculada pero no integrada al scheduler. Ambas fallas son de concepto, no de formato de log.
+
+---
+
+## 6. Prueba Estabilidad General
+
+### Objetivo
+
+Validar robustez frente al escenario que indique el ayudante: sin esperas activas visibles, sin leaks relevantes y sin procesos colgados por mala sincronizacion.
+
+### Que levantar
+
+Lo que indique el ayudante evaluador. Usar la misma disciplina:
+
+1. Kernel Memory.
+2. Swap.
+3. Memory Sticks necesarios.
+4. Kernel Scheduler con el script indicado.
+5. IOs necesarias.
+6. CPU(s) al final.
+
+### Resultado esperado
+
+- CPU del sistema razonable cuando no hay trabajo. Si un modulo consume CPU constantemente mientras espera eventos, hay busy wait.
+- No aparecen logs repetidos infinitos de error por la misma causa.
+- No hay desconexiones inesperadas entre modulos.
+- No hay crecimiento indefinido de memoria del proceso durante una corrida estable.
+- Al finalizar o cortar la prueba, los modulos liberan recursos sin dejar puertos ocupados.
+
+Herramientas utiles en Linux:
+
+```bash
+top
+htop
+ps aux | grep -E 'kernel|cpu|io|memory|swap'
+valgrind --leak-check=full ./modulo/bin/modulo ...
+```
+
+Us `valgrind` solo si el ayudante o el equipo lo decide para diagnostico; para la prueba manual rapida, primero valid comportamiento y logs.
+
+---
+
+## 7. Checklist final de aprobacion manual
+
+Antes de ir al laboratorio, cada prueba final deberia tener evidencia de:
+
+- [ ] Arranque distribuido en mas de una VM/PC.
+- [ ] Todos los modulos conectan segun el diagrama del enunciado.
+- [ ] `LOG_LEVEL=INFO` en configs finales.
+- [ ] `SCRIPTS_BASEPATH` apunta al repo `plug-n-pray-pruebas` correcto.
+- [ ] Prueba Base ejecutada con `PLANI_PRE_0.prc`.
+- [ ] Prueba Base ejecutada con `MEMORIA_PRE_0.prc`.
+- [ ] PCP muestra desalojo por prioridad.
+- [ ] Memoria muestra compactacion en una estrategia y preservacion de datos.
+- [ ] PMP muestra suspension/desuspension y Swap.
+- [ ] PHP muestra herencia y restauracion/recalculo de prioridades.
+- [ ] Estabilidad sin busy wait ni leaks evidentes.
+
+Si una prueba falla, no sigas acumulando cambios a ciegas. Aisla: script, config, modulo, log exacto y concepto roto. CONCEPTOS > PARCHE.
