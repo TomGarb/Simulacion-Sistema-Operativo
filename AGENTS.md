@@ -27,13 +27,15 @@ make -C kernel_memory  # depends on libutils.a
 
 The root `make` (or `make all`) builds modules in correct order.
 
-Module binaries land in `<module>/bin/<module>`. Run with a config file:
+Module binaries land in `<module>/bin/<module>`. Run with a config file and mandatory arguments:
 
 ```bash
+./kernel_scheduler/bin/kernel_scheduler path/to/ks.config path/to/script.prc
 ./kernel_memory/bin/kernel_memory path/to/km.config
 ./cpu/bin/cpu path/to/cpu.config 0           # 0 = cpu id
 ./io/bin/io path/to/io.config SLEEP          # STDIN|STDOUT|SLEEP
 ./memory_stick/bin/memory_stick path/to/ms.config 256  # size in bytes
+./swap/bin/swap path/to/swap.config
 ```
 
 Config files are `KEY=VALUE` (consumed by `commons/config.h`).
@@ -47,11 +49,15 @@ Config files are `KEY=VALUE` (consumed by `commons/config.h`).
 | `make ci-build` | clean + build all modules |
 | `make ci-smoke` | verifies binaries exist and exit non-zero on bad args |
 | `make ci-integration` | CP1: brings up all modules on random ports, checks inter-module connections |
-| `make ci-cp2` | CP2: like CP1 but with pseudo-code execution and log assertions |
+| `make ci-cp2` | CP2: like CP1 but with pseudo-code execution and log assertions for CP2 (advisory) |
+| `make ci-cp3` | CP3: like CP2 but with pseudo-code execution and log assertions for CP3 (advisory) |
 | `make ci-static` | shellcheck + cppcheck (advisory, never fails the build) |
+| `make ci-plug-n-pray`| runs final integration tests for all modules against the official test scripts |
+| `make ci-advisory` | runs static analysis + CP2 + CP3 |
 | `make ci-quick` | build + smoke only (fast feedback) |
+| `make ci-full` | runs unit + smoke + CP1 + CP2 + CP3 + static analysis + Plug-n-Pray |
 
-Run `make ci-quick` before pushing. Run `make ci-check` for the full gate.
+Run `make ci-quick` before pushing. Run `make ci-check` for the gate. Use `make ci-full` or `make ci-plug-n-pray` to run the final tests.
 
 ## Architecture
 
@@ -99,7 +105,7 @@ make ci-unit
 
 Test binaries are `<module>/bin/<module>_tests`. They compile all `tests/*.c` plus all `src/*.c` **except** `src/main.c` (excluded via `TEST_EXCLUDE` in `settings.mk`).
 
-Only `utils`, `cpu`, and `kernel_scheduler` have tests. `kernel_memory`, `memory_stick`, `swap`, and `io` have none.
+Only `utils`, `cpu`, and `kernel_scheduler` have unit tests. `kernel_memory`, `memory_stick`, `swap`, and `io` have none.
 
 ## Conventions
 
@@ -111,7 +117,8 @@ Only `utils`, `cpu`, and `kernel_scheduler` have tests. `kernel_memory`, `memory
 - **Static analysis:** `cppcheck` targets `*/src/` only, NOT `*/tests/`. Suppresses `missingIncludeSystem`.
 - **Git:** `so-commons-library/` is an empty git submodule directory. Do not commit its contents. Commons are a system-level dependency.
 
-## Pruebas Preliminares (plug-n-pray-pruebas)
+## Pruebas Finales y Plug & Pray (plug-n-pray-pruebas)
 
-Las pruebas preliminares provistas por la cátedra se ejecutan siguiendo las instrucciones de [comandos_pruebas.md](file:///c:/Users/GonzaloPontnau/OneDrive/Desktop/UTN/SO/TP_2026/tp-2026-1c-CuervosXeneizes/docs/PRUEBAS/comandos_pruebas.md).
-Los análisis de ejecución de la MMU y prioridades de las colas multinivel (CMN), junto a los resultados esperados, se detallan en [resultados_esperados.md](file:///c:/Users/GonzaloPontnau/OneDrive/Desktop/UTN/SO/TP_2026/tp-2026-1c-CuervosXeneizes/docs/PRUEBAS/resultados_esperados.md).
+Las pruebas finales y de integración provistas por la cátedra se ejecutan siguiendo las instrucciones de [PRUEBAS FINALES.md](file:///home/utnso/Desktop/TP2026/tp-2026-1c-CuervosXeneizes/docs/pruebas/PRUEBAS%20FINALES.md) y [resultados-esperados.md](file:///home/utnso/Desktop/TP2026/tp-2026-1c-CuervosXeneizes/docs/pruebas/resultados-esperados.md).
+Los análisis de ejecución de la MMU, prioridades de las colas multinivel (CMN), compactación, y sincronización con herencia de prioridades se detallan en [resultados-esperados.md](file:///home/utnso/Desktop/TP2026/tp-2026-1c-CuervosXeneizes/docs/pruebas/resultados-esperados.md).
+El pipeline de CI incluye el target `make ci-plug-n-pray` para correr estas pruebas de forma automatizada.
