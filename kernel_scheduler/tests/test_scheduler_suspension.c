@@ -10,6 +10,7 @@ typedef struct
 {
     t_scheduler_mem_op ops[32];
     uint32_t pids[32];
+    bool rechazar_susp_pid[32];
     bool rechazar_desusp_pid[32];
     size_t cantidad;
 } t_mem_susp_fake;
@@ -22,6 +23,10 @@ static bool memoria_suspension(t_scheduler_mem_op op, uint32_t pid, const char *
     fake->ops[fake->cantidad] = op;
     fake->pids[fake->cantidad] = pid;
     fake->cantidad++;
+    if (op == SCHED_MEM_SUSPENDER_PROCESO && fake->rechazar_susp_pid[pid])
+    {
+        return false;
+    }
     if (op == SCHED_MEM_DESUSPENDER_PROCESO && fake->rechazar_desusp_pid[pid])
     {
         return false;
@@ -114,9 +119,20 @@ int run_test_scheduler_suspension(void)
     assert(p1->estado == ESTADO_READY);
     assert(scheduler_cantidad_susp_ready(scheduler) == 0u);
 
-    assert(scheduler_finalizar_todos_por_bsod(scheduler, registry) == 2u);
+    t_pcb *p2 = crear_exec_susp(scheduler, registry, 503, 1);
+    assert(scheduler_bloquear_proceso(scheduler, p2->pid));
+    memoria.rechazar_susp_pid[p2->pid] = true;
+    assert(!scheduler_suspension_timeout_expirado(scheduler, p2->pid, p2->bloqueo_generation));
+    assert(p2->estado == ESTADO_BLOCK);
+    assert(scheduler_cantidad_block(scheduler) == 1u);
+    assert(scheduler_cantidad_susp_block(scheduler) == 0u);
+    assert(scheduler_desbloquear_proceso(scheduler, p2->pid));
+    assert(p2->estado == ESTADO_READY);
+
+    assert(scheduler_finalizar_todos_por_bsod(scheduler, registry) == 3u);
     assert(p0->estado == ESTADO_EXIT);
     assert(p1->estado == ESTADO_EXIT);
+    assert(p2->estado == ESTADO_EXIT);
 
     peer_registry_destroy(registry);
     scheduler_destruir(scheduler);

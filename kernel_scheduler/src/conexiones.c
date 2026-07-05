@@ -544,6 +544,7 @@ bool conexiones_procesar_paquete_io(t_conexiones_runtime *runtime, int fd_io, t_
         io_scheduler_despachar_disponibles(runtime->io_scheduler, IO_SLEEP);
         io_scheduler_despachar_disponibles(runtime->io_scheduler, IO_STDIN);
         io_scheduler_despachar_disponibles(runtime->io_scheduler, IO_STDOUT);
+        scheduler_reintentar_desuspender(runtime->scheduler);
         replanificar_cpu(runtime);
     }
     return ok;

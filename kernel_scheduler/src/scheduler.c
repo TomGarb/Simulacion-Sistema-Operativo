@@ -324,9 +324,12 @@ static t_pcb *crear_proceso(t_scheduler_state *scheduler, const char *path, int 
     uint32_t pid = scheduler->siguiente_pid++;
     t_pcb *pcb = pcb_crear(pid, path, prioridad);
     bool prioridad_valida = prioridad_valida_cmn_sin_lock(scheduler, prioridad);
+    pthread_mutex_unlock(&scheduler->mutex);
+
     bool creado = prioridad_valida && pcb != NULL &&
                   scheduler->enviar_memoria(SCHED_MEM_CREAR_PROCESO, pid, path, scheduler->memoria_ctx);
 
+    pthread_mutex_lock(&scheduler->mutex);
     if (creado)
     {
         list_add(scheduler->pcbs, pcb);
@@ -343,7 +346,8 @@ static t_pcb *crear_proceso(t_scheduler_state *scheduler, const char *path, int 
             pcb_destruir(pcb);
             pcb = NULL;
         }
-        scheduler->siguiente_pid--;
+        /* No reutilizamos PID si memoria rechaza el alta: otros hilos pueden
+         * haber observado el contador mientras la operacion estaba en curso. */
     }
 
     pthread_mutex_unlock(&scheduler->mutex);
@@ -555,17 +559,20 @@ bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, con
 
     pthread_mutex_lock(&scheduler->mutex);
     t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    pthread_mutex_unlock(&scheduler->mutex);
+
     bool ok = pcb != NULL && scheduler->enviar_memoria(SCHED_MEM_FINALIZAR_PROCESO, pid, NULL, scheduler->memoria_ctx);
     if (ok)
     {
+        pthread_mutex_lock(&scheduler->mutex);
         quitar_de_todas_las_colas_activas_sin_lock(scheduler, pid);
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
         pcb->suspendido_desde_ms = 0;
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
+        pthread_mutex_unlock(&scheduler->mutex);
     }
-    pthread_mutex_unlock(&scheduler->mutex);
     return ok;
 }
 
@@ -686,16 +693,47 @@ bool scheduler_suspension_timeout_expirado(t_scheduler_state *scheduler, uint32_
     pthread_mutex_lock(&scheduler->mutex);
     t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
     bool vigente = pcb != NULL && pcb->estado == ESTADO_BLOCK && pcb->bloqueo_generation == bloqueo_generation;
-    bool ok = vigente && scheduler->enviar_memoria(SCHED_MEM_SUSPENDER_PROCESO, pid, NULL, scheduler->memoria_ctx);
+    if (!vigente)
+    {
+        pthread_mutex_unlock(&scheduler->mutex);
+        return false;
+    }
+
+    quitar_de_cola_si_esta(scheduler->cola_block, pid);
+    pcb->suspendido_desde_ms = ahora_ms();
+    transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_SUSP_BLOCK);
+    cola_pcb_encolar(scheduler->cola_susp_block, pcb);
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    bool ok = scheduler->enviar_memoria(SCHED_MEM_SUSPENDER_PROCESO, pid, NULL, scheduler->memoria_ctx);
     if (ok)
     {
-        quitar_de_cola_si_esta(scheduler->cola_block, pid);
-        pcb->suspendido_desde_ms = ahora_ms();
-        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_SUSP_BLOCK);
-        cola_pcb_encolar(scheduler->cola_susp_block, pcb);
+        return true;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    pcb = buscar_pcb_sin_lock(scheduler, pid);
+    if (pcb != NULL && pcb->bloqueo_generation == bloqueo_generation)
+    {
+        if (pcb->estado == ESTADO_SUSP_BLOCK)
+        {
+            quitar_de_cola_si_esta(scheduler->cola_susp_block, pid);
+            pcb->suspendido_desde_ms = 0;
+            transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
+            cola_pcb_encolar(scheduler->cola_block, pcb);
+            iniciar_timer_suspension(scheduler, pcb);
+        }
+        else if (pcb->estado == ESTADO_SUSP_READY)
+        {
+            quitar_de_cola_si_esta(scheduler->cola_susp_ready, pid);
+            pcb->suspendido_desde_ms = 0;
+            transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+            cola_pcb_encolar(scheduler->cola_ready, pcb);
+            sem_post(&scheduler->sem_ready);
+        }
     }
     pthread_mutex_unlock(&scheduler->mutex);
-    return ok;
+    return false;
 }
 
 static int indice_mejor_susp_ready_sin_lock(t_scheduler_state *scheduler)
@@ -756,8 +794,10 @@ size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler)
             continue;
         }
 
+        pthread_mutex_unlock(&scheduler->mutex);
         bool ok = scheduler->enviar_memoria(SCHED_MEM_DESUSPENDER_PROCESO, pcb->pid, NULL, scheduler->memoria_ctx);
-        if (ok)
+        pthread_mutex_lock(&scheduler->mutex);
+        if (ok && pcb->estado == ESTADO_SUSP_READY)
         {
             pcb->suspendido_desde_ms = 0;
             transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
@@ -765,7 +805,7 @@ size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler)
             sem_post(&scheduler->sem_ready);
             reanudados++;
         }
-        else
+        else if (!ok && pcb->estado == ESTADO_SUSP_READY)
         {
             list_add(rechazados, pcb);
         }

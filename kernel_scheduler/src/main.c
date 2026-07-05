@@ -14,6 +14,7 @@
 static pthread_mutex_t mutex_kernel_memory = PTHREAD_MUTEX_INITIALIZER;
 static bool hay_pid_operacion_memoria_actual = false;
 static uint32_t pid_operacion_memoria_actual = 0u;
+static bool memoria_disponible_pendiente = false;
 
 static void log_scheduler_runtime(const char *mensaje, void *ctx)
 {
@@ -53,6 +54,34 @@ static t_conexiones_runtime runtime_kernel_memory_desde_globals(void)
     };
 }
 
+static void procesar_memoria_disponible_pendiente(void)
+{
+    if (!memoria_disponible_pendiente)
+    {
+        return;
+    }
+
+    memoria_disponible_pendiente = false;
+    t_buffer *buffer = buffer_crear(0u);
+    if (buffer == NULL)
+    {
+        memoria_disponible_pendiente = true;
+        return;
+    }
+
+    t_paquete *paquete = paquete_crear(OP_MEMORIA_DISPONIBLE, buffer);
+    if (paquete == NULL)
+    {
+        buffer_destruir(buffer);
+        memoria_disponible_pendiente = true;
+        return;
+    }
+
+    t_conexiones_runtime runtime = runtime_kernel_memory_desde_globals();
+    (void) conexiones_procesar_paquete_kernel_memory(&runtime, paquete);
+    paquete_destruir(paquete);
+}
+
 static t_scheduler_mem_result esperar_resultado_memoria_kernel(void)
 {
     while (true)
@@ -75,6 +104,13 @@ static t_scheduler_mem_result esperar_resultado_memoria_kernel(void)
                 SCHED_MEM_RESULT_ERROR;
             paquete_destruir(respuesta);
             return resultado;
+        }
+
+        if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE)
+        {
+            memoria_disponible_pendiente = true;
+            paquete_destruir(respuesta);
+            continue;
         }
 
         bool corrupcion_memoria = respuesta->codigo_operacion == OP_CORRUPCION_MEMORIA;
@@ -123,6 +159,7 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
                   SCHED_MEM_RESULT_OK;
         hay_pid_operacion_memoria_actual = false;
         pthread_mutex_unlock(&mutex_kernel_memory);
+        procesar_memoria_disponible_pendiente();
         return ok;
     }
 
@@ -132,6 +169,7 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
         bool ok = ejecutar_operacion_memoria_kernel_resultado(op, pid, 0u, 0u, NULL, 0u) ==
                   SCHED_MEM_RESULT_OK;
         pthread_mutex_unlock(&mutex_kernel_memory);
+        procesar_memoria_disponible_pendiente();
         return ok;
     }
 
@@ -160,6 +198,7 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
     bool ok = op != SCHED_MEM_CREAR_PROCESO ||
               esperar_resultado_memoria_kernel() == SCHED_MEM_RESULT_OK;
     pthread_mutex_unlock(&mutex_kernel_memory);
+    procesar_memoria_disponible_pendiente();
     return ok;
 }
 
@@ -226,6 +265,13 @@ static t_scheduler_mem_result leer_memoria_kernel(uint32_t pid,
             break;
         }
 
+        if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE)
+        {
+            memoria_disponible_pendiente = true;
+            paquete_destruir(respuesta);
+            continue;
+        }
+
         bool corrupcion_memoria = respuesta->codigo_operacion == OP_CORRUPCION_MEMORIA;
         t_conexiones_runtime runtime = runtime_kernel_memory_desde_globals();
         bool procesado = conexiones_procesar_paquete_kernel_memory(&runtime, respuesta);
@@ -239,6 +285,7 @@ static t_scheduler_mem_result leer_memoria_kernel(uint32_t pid,
 
     hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
+    procesar_memoria_disponible_pendiente();
     if (contenido_out != NULL)
     {
         *contenido_out = resultado == SCHED_MEM_RESULT_OK ? contenido : NULL;
@@ -268,6 +315,7 @@ static t_scheduler_mem_result escribir_memoria_kernel(uint32_t pid,
         ejecutar_operacion_memoria_kernel_resultado(SCHED_MEM_WRITE, pid, direccion, cantidad, datos, cantidad);
     hay_pid_operacion_memoria_actual = false;
     pthread_mutex_unlock(&mutex_kernel_memory);
+    procesar_memoria_disponible_pendiente();
     return resultado;
 }
 
