@@ -1,4 +1,5 @@
 #include "conexiones.h"
+#include "io_scheduler.h"
 #include "scheduler.h"
 
 #include <assert.h>
@@ -62,11 +63,39 @@ static t_pcb *crear_exec_susp(t_scheduler_state *scheduler, t_peer_registry *reg
     return pcb;
 }
 
+typedef struct
+{
+    uint32_t pids[8];
+    uint32_t milisegundos[8];
+    size_t cantidad;
+} t_io_susp_fake;
+
+static bool sleep_suspension(int fd_io, uint32_t pid, uint32_t milisegundos, void *ctx)
+{
+    (void) fd_io;
+    t_io_susp_fake *fake = ctx;
+    assert(fake->cantidad < 8u);
+    fake->pids[fake->cantidad] = pid;
+    fake->milisegundos[fake->cantidad] = milisegundos;
+    fake->cantidad++;
+    return true;
+}
+
 static t_paquete *paquete_vacio_susp(t_op_code op)
 {
     t_buffer *buffer = buffer_crear(0u);
     assert(buffer != NULL);
     t_paquete *paquete = paquete_crear(op, buffer);
+    assert(paquete != NULL);
+    return paquete;
+}
+
+static t_paquete *paquete_io_finalizada_susp(uint32_t pid)
+{
+    t_buffer *buffer = buffer_crear(sizeof(uint32_t));
+    assert(buffer != NULL);
+    buffer_agregar_uint32(buffer, pid);
+    t_paquete *paquete = paquete_crear(OP_IO_FINALIZADA, buffer);
     assert(paquete != NULL);
     return paquete;
 }
@@ -81,6 +110,7 @@ int run_test_scheduler_suspension(void)
 
     t_pcb *p0 = crear_exec_susp(scheduler, registry, 501, 2);
     assert(scheduler_bloquear_proceso(scheduler, p0->pid));
+    assert(peer_registry_liberar_cpu_por_pid(registry, p0->pid));
     uint32_t gen_p0 = p0->bloqueo_generation;
     assert(scheduler_suspension_timeout_expirado(scheduler, p0->pid, gen_p0));
     assert(p0->estado == ESTADO_SUSP_BLOCK);
@@ -95,6 +125,7 @@ int run_test_scheduler_suspension(void)
 
     t_pcb *p1 = crear_exec_susp(scheduler, registry, 502, 0);
     assert(scheduler_bloquear_proceso(scheduler, p1->pid));
+    assert(peer_registry_liberar_cpu_por_pid(registry, p1->pid));
     assert(scheduler_suspension_timeout_expirado(scheduler, p1->pid, p1->bloqueo_generation));
     assert(scheduler_desbloquear_proceso(scheduler, p1->pid));
     assert(p1->estado == ESTADO_SUSP_READY);
@@ -121,6 +152,7 @@ int run_test_scheduler_suspension(void)
 
     t_pcb *p2 = crear_exec_susp(scheduler, registry, 503, 1);
     assert(scheduler_bloquear_proceso(scheduler, p2->pid));
+    assert(peer_registry_liberar_cpu_por_pid(registry, p2->pid));
     memoria.rechazar_susp_pid[p2->pid] = true;
     assert(!scheduler_suspension_timeout_expirado(scheduler, p2->pid, p2->bloqueo_generation));
     assert(p2->estado == ESTADO_BLOCK);
@@ -134,6 +166,65 @@ int run_test_scheduler_suspension(void)
     assert(p1->estado == ESTADO_EXIT);
     assert(p2->estado == ESTADO_EXIT);
 
+    peer_registry_destroy(registry);
+    scheduler_destruir(scheduler);
+
+    t_mem_susp_fake memoria_io = {0};
+    scheduler = scheduler_crear(memoria_suspension, &memoria_io);
+    registry = peer_registry_create();
+    assert(scheduler != NULL);
+    assert(registry != NULL);
+
+    t_io_susp_fake io = {0};
+    t_io_scheduler *io_scheduler = io_scheduler_crear(scheduler,
+                                                       registry,
+                                                       sleep_suspension,
+                                                       NULL,
+                                                       NULL,
+                                                       &io,
+                                                       NULL,
+                                                       NULL,
+                                                       NULL);
+    assert(io_scheduler != NULL);
+    assert(peer_registry_add_io(registry, 601, IO_SLEEP, "sleep-1") != NULL);
+
+    t_pcb *p3 = crear_exec_susp(scheduler, registry, 504, 1);
+    const char *sleep_args[] = {"30000"};
+    t_scheduler_syscall_request sleep_req = {
+        .pid = p3->pid,
+        .tipo = SCHED_SYSCALL_SLEEP,
+        .cantidad_parametros = 1,
+        .parametros = sleep_args,
+    };
+    assert(scheduler_atender_syscall_io(scheduler, registry, io_scheduler, &sleep_req) == SCHED_SYSCALL_BLOQUEA);
+    assert(io_scheduler_despachar_disponibles(io_scheduler, IO_SLEEP) == 1u);
+    assert(io.pids[0] == p3->pid);
+    assert(io.milisegundos[0] == 30000u);
+    assert(scheduler_suspension_timeout_expirado(scheduler, p3->pid, p3->bloqueo_generation));
+    assert(p3->estado == ESTADO_SUSP_BLOCK);
+
+    t_dispatch_susp_fake dispatch_io = {0};
+    t_conexiones_runtime runtime_io = {
+        .scheduler = scheduler,
+        .registry = registry,
+        .io_scheduler = io_scheduler,
+        .algoritmo = CONEXIONES_PLANIFICACION_FIFO,
+        .enviar_dispatch = dispatch_suspension,
+        .dispatch_ctx = &dispatch_io,
+    };
+    t_paquete *io_finalizada = paquete_io_finalizada_susp(p3->pid);
+    size_t llamadas_antes_io = memoria_io.cantidad;
+    assert(conexiones_procesar_paquete_io(&runtime_io, 601, io_finalizada));
+    paquete_destruir(io_finalizada);
+    assert(p3->estado == ESTADO_EXEC);
+    assert(dispatch_io.cantidad == 1u);
+    assert(dispatch_io.pids[0] == p3->pid);
+    assert(memoria_io.cantidad == llamadas_antes_io + 1u);
+    assert(memoria_io.ops[memoria_io.cantidad - 1u] == SCHED_MEM_DESUSPENDER_PROCESO);
+    assert(memoria_io.pids[memoria_io.cantidad - 1u] == p3->pid);
+    assert(scheduler_cantidad_susp_ready(scheduler) == 0u);
+
+    io_scheduler_destruir(io_scheduler);
     peer_registry_destroy(registry);
     scheduler_destruir(scheduler);
     return 0;

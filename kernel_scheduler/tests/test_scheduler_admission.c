@@ -96,7 +96,7 @@ int run_test_scheduler_admission(void)
     assert_llamada_crear(&memoria_rechazo, 0, 0, "/programas/sin-memoria.ansisop");
     assert(scheduler_cantidad_new(scheduler) == 0u);
     assert(scheduler_cantidad_ready(scheduler) == 0u);
-    assert(scheduler_siguiente_pid(scheduler) == 0u);
+    assert(scheduler_siguiente_pid(scheduler) == 1u);
     scheduler_destruir(scheduler);
 
     return 0;
