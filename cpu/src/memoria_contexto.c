@@ -69,6 +69,26 @@ void actualizar_contexto(uint32_t pid, t_cpu_context *ctx){
     enviar_paquete(paquete, fd_memory);
     paquete_destruir(paquete);
 
+    /* Esperar el ACK de Kernel Memory antes de continuar. Garantiza que el
+     * contexto quedo persistido antes de devolver el PID al Scheduler
+     * (evita que otra CPU obtenga un contexto viejo). recibir_paquete_memory
+     * ya filtra las notificaciones OP_NUEVO_STICK que puedan intercalarse. */
+    t_paquete *ack = recibir_paquete_memory();
+    if (ack == NULL) {
+        log_error(logger,
+                  "actualizar_contexto: Kernel Memory no confirmó (PID %u) — abortando",
+                  pid);
+        exit(EXIT_FAILURE);
+    }
+    if (ack->codigo_operacion != OP_ACTUALIZAR_CONTEXTO) {
+        log_error(logger,
+                  "actualizar_contexto: opcode inesperado %d (esperado OP_ACTUALIZAR_CONTEXTO=%d)",
+                  ack->codigo_operacion, OP_ACTUALIZAR_CONTEXTO);
+        paquete_destruir(ack);
+        exit(EXIT_FAILURE);
+    }
+    paquete_destruir(ack);
+
     log_debug(logger, "OP_ACTUALIZAR_CONTEXTO enviado — PID: %u", pid);
 }
 

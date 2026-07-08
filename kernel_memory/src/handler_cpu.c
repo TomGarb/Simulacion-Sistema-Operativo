@@ -17,13 +17,11 @@
  * al socket del CPU. Solo el thread handler del CPU llama a esta función,
  * por lo que no hay writes concurrentes en el socket.
  */
-static void notificar_sticks_nuevos(int socket, uint32_t *ultimo_stick_conocido)
-{
+static void notificar_sticks_nuevos(int socket, uint32_t *ultimo_stick_conocido) {
     pthread_mutex_lock(&mutex_list_sticks);
     uint32_t cantidad_actual = (uint32_t) list_size(list_sticks_conectados);
 
-    for (uint32_t i = *ultimo_stick_conocido; i < cantidad_actual; i++)
-    {
+    for (uint32_t i = *ultimo_stick_conocido; i < cantidad_actual; i++) {
         t_stick_km_info *s = list_get(list_sticks_conectados, i);
 
         uint32_t buf_size = sizeof(uint32_t) * 2
@@ -123,10 +121,15 @@ void handler_cpu(int socket) {
 
                 contexto_destruir(new_ctx);
 
-                /* Por ahora no le contestamos nada a la CPU.
-                 * Si en algun momento la CPU se queda esperando respuesta
-                 * cuando manda esta operacion, hay que agregar un envio
-                 * aca para desbloquearla. */
+                /* ACK a la CPU: sin esta confirmacion, la CPU devolvia el PID
+                 * al Scheduler antes de que la actualizacion se procesara, y
+                 * otra CPU podia pedir el contexto y recibir registros viejos
+                 * (carrera con 2+ CPUs). Se responde eco del PID. */
+                t_buffer* ack_buf = buffer_crear(sizeof(uint32_t));
+                buffer_agregar_uint32(ack_buf, (uint32_t) atoi(str_pid));
+                t_paquete* ack = paquete_crear(OP_ACTUALIZAR_CONTEXTO, ack_buf);
+                enviar_paquete(ack, socket);
+                paquete_destruir(ack);
                 break;
             }
             case OP_OBTENER_INSTRUCCION: {

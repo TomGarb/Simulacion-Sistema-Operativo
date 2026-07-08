@@ -40,7 +40,7 @@ void inicializar_globals(const char *id){
 
     /* Nombre del módulo: "cpu_<ID>" → archivo de log: "cpu_<ID>.log" */
     char nombre_modulo[64];
-    snprintf(nombre_modulo, sizeof(nombre_modulo), "cpu_%s", id);
+    snprintf(nombre_modulo, sizeof(nombre_modulo), "CPU_%s", id);
 
     logger = logger_crear(nombre_modulo, cpu_config.LOG_LEVEL);
     if (logger == NULL){
@@ -65,4 +65,4 @@ void liberar_globals(void){
     }
     free(cpu_id);
     logger_destruir(logger);
-}   
+}

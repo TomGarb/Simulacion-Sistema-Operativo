@@ -21,7 +21,11 @@ static t_tipo_io parsear_tipo(const char* tipo) {
 }
  
 void inicializar_globals(const char* tipo) {
-    logger = logger_crear("IO", io_config.LOG_LEVEL);
+    /* Un archivo de log por instancia de IO: las 3 IOs (SLEEP/STDIN/STDOUT)
+     * corren en la misma maquina y compartian un unico IO.log. */
+    char nombre_logger[32];
+    snprintf(nombre_logger, sizeof(nombre_logger), "IO_%s", tipo);
+    logger = logger_crear(nombre_logger, io_config.LOG_LEVEL);
     if (!logger) {
         fprintf(stderr, "Error fatal: no se pudo crear el logger de IO\n");
         exit(EXIT_FAILURE);

@@ -15,8 +15,13 @@ int main(int argc, char* argv[]) {
     /* 1. Leer archivo de configuracion. */
     inicializar_configuracion(argv[1]);
 
-    /* 2. Inicializar logger del modulo. */
-    if (inicializar_logger_modulo("MEMORY_STICK", memory_stick_config.LOG_LEVEL) == NULL) {
+    /* 2. Inicializar logger del modulo. Se incluye el puerto de escucha en el
+     * nombre para que cada instancia de Memory Stick tenga su propio archivo
+     * de log (varios sticks en la misma maquina compartian MEMORY_STICK.log). */
+    char nombre_logger[64];
+    snprintf(nombre_logger, sizeof(nombre_logger), "MEMORY_STICK_%s",
+             memory_stick_config.PUERTO_ESCUCHA != NULL ? memory_stick_config.PUERTO_ESCUCHA : "0");
+    if (inicializar_logger_modulo(nombre_logger, memory_stick_config.LOG_LEVEL) == NULL) {
         liberar_configuracion();
         return EXIT_FAILURE;
     }
@@ -52,4 +57,3 @@ int main(int argc, char* argv[]) {
 
     return EXIT_SUCCESS;
 }
-
