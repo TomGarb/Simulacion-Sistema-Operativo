@@ -82,6 +82,36 @@ static void procesar_memoria_disponible_pendiente(void)
     paquete_destruir(paquete);
 }
 
+/* Notificaciones de Kernel Memory que pueden llegar mientras este hilo espera
+ * el resultado de una operacion sincronica. Se difieren para evitar reentrar
+ * en mutex_kernel_memory (no recursivo) desde el mismo hilo, lo que produce
+ * deadlock. Devuelve true si el paquete fue consumido. */
+static bool diferir_notificacion_memoria(t_paquete *respuesta) {
+    if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE) {
+        memoria_disponible_pendiente = true;
+        paquete_destruir(respuesta);
+        return true;
+    }
+
+    if (respuesta->codigo_operacion == OP_FIN_COMPACTACION) {
+        scheduler_compactacion_finalizar(scheduler_core);
+        if (logger != NULL) {
+            log_info(logger, "## Fin de compactación");
+        }
+        /* El reintento de des-suspension y la replanificacion NO pueden
+         * ejecutarse aca: reintentar_desuspender() llama a enviar_memoria(),
+         * que toma mutex_kernel_memory, ya tomado por este mismo hilo.
+         * Se difieren via el mismo mecanismo que OP_MEMORIA_DISPONIBLE y se
+         * procesan en procesar_memoria_disponible_pendiente() tras liberar
+         * el mutex. */
+        memoria_disponible_pendiente = true;
+        paquete_destruir(respuesta);
+        return true;
+    }
+
+    return false;
+}
+
 static t_scheduler_mem_result esperar_resultado_memoria_kernel(void)
 {
     while (true)
@@ -106,10 +136,7 @@ static t_scheduler_mem_result esperar_resultado_memoria_kernel(void)
             return resultado;
         }
 
-        if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE)
-        {
-            memoria_disponible_pendiente = true;
-            paquete_destruir(respuesta);
+        if (diferir_notificacion_memoria(respuesta)) {
             continue;
         }
 
@@ -265,10 +292,7 @@ static t_scheduler_mem_result leer_memoria_kernel(uint32_t pid,
             break;
         }
 
-        if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE)
-        {
-            memoria_disponible_pendiente = true;
-            paquete_destruir(respuesta);
+        if (diferir_notificacion_memoria(respuesta)) {
             continue;
         }
 

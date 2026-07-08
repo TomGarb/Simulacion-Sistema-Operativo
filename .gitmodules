@@ -1,0 +1,3 @@
+[submodule "plug-n-pray-pruebas"]
+	path = plug-n-pray-pruebas
+	url = https://github.com/sisoputnfrba/plug-n-pray-pruebas.git
