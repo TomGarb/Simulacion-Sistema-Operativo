@@ -3,9 +3,12 @@
 #include "mutex_table.h"
 #include "scheduler_log.h"
 
+#include "globals.h"
+
 #include <pthread.h>
 #include <stdlib.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct
@@ -25,6 +28,7 @@ typedef struct
     uint32_t pid;
     uint32_t bloqueo_generation;
     uint32_t timeout_ms;
+    struct timespec armado_monotonico;
 } t_suspension_timer_args;
 
 typedef struct
@@ -284,7 +288,19 @@ static void *suspension_timer_thread(void *arg)
     }
 
     usleep((useconds_t) timer->timeout_ms * 1000u);
-    scheduler_suspension_timeout_expirado(timer->scheduler, timer->pid, timer->bloqueo_generation);
+    bool vigente = scheduler_suspension_timeout_expirado(timer->scheduler, timer->pid, timer->bloqueo_generation);
+
+    /* Diagnostico con reloj MONOTONICO: el delta real entre armado y disparo
+     * no depende del reloj de pared (que en WSL2 puede saltar y falsear los
+     * timestamps de los logs). Debe rondar timeout_ms. Se loguea en DEBUG. */
+    struct timespec ahora;
+    clock_gettime(CLOCK_MONOTONIC, &ahora);
+    long delta_ms = (ahora.tv_sec - timer->armado_monotonico.tv_sec) * 1000L +
+                    (ahora.tv_nsec - timer->armado_monotonico.tv_nsec) / 1000000L;
+    if (logger != NULL) {
+        log_debug(logger, "SUSP_TIMER PID %u gen %u: disparado a los %ld ms (config %u ms, suspendio=%d)",
+                  timer->pid, timer->bloqueo_generation, delta_ms, timer->timeout_ms, vigente);
+    }
     free(timer);
     return NULL;
 }
@@ -305,6 +321,7 @@ static void iniciar_timer_suspension(t_scheduler_state *scheduler, const t_pcb *
     timer->pid = pcb->pid;
     timer->bloqueo_generation = pcb->bloqueo_generation;
     timer->timeout_ms = scheduler->suspension_timeout_ms;
+    clock_gettime(CLOCK_MONOTONIC, &timer->armado_monotonico);
 
     pthread_t thread;
     if (pthread_create(&thread, NULL, suspension_timer_thread, timer) == 0)

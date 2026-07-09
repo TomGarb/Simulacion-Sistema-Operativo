@@ -171,9 +171,21 @@ static t_scheduler_mem_result ejecutar_operacion_memoria_kernel_resultado(t_sche
     return esperar_resultado_memoria_kernel();
 }
 
+/* Ultimo resultado detallado de una operacion de memoria del hilo actual.
+ * Permite que el llamador (syscalls.c) distinga OUT_OF_MEMORY de un error
+ * generico sin cambiar la firma bool del callback enviar_memoria.
+ * Es thread-local: cada hilo de syscall lee el resultado de SU llamada. */
+static __thread t_scheduler_mem_result ultimo_resultado_memoria_hilo = SCHED_MEM_RESULT_OK;
+
+t_scheduler_mem_result scheduler_ultimo_resultado_memoria(void)
+{
+    return ultimo_resultado_memoria_hilo;
+}
+
 static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     (void) ctx;
+    ultimo_resultado_memoria_hilo = SCHED_MEM_RESULT_OK;
     if (op == SCHED_MEM_ALLOC || op == SCHED_MEM_FREE)
     {
         char *separador = path != NULL ? strchr(path, ':') : NULL;
@@ -182,8 +194,9 @@ static bool enviar_memoria_kernel(t_scheduler_mem_op op, uint32_t pid, const cha
         pthread_mutex_lock(&mutex_kernel_memory);
         hay_pid_operacion_memoria_actual = true;
         pid_operacion_memoria_actual = pid;
-        bool ok = ejecutar_operacion_memoria_kernel_resultado(op, pid, segmento, tamanio, NULL, 0u) ==
-                  SCHED_MEM_RESULT_OK;
+        ultimo_resultado_memoria_hilo =
+            ejecutar_operacion_memoria_kernel_resultado(op, pid, segmento, tamanio, NULL, 0u);
+        bool ok = ultimo_resultado_memoria_hilo == SCHED_MEM_RESULT_OK;
         hay_pid_operacion_memoria_actual = false;
         pthread_mutex_unlock(&mutex_kernel_memory);
         procesar_memoria_disponible_pendiente();

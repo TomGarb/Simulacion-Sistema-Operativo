@@ -1,4 +1,5 @@
 #include "syscalls.h"
+#include "globals.h"
 #include "io_scheduler.h"
 #include "mutex_table.h"
 #include "scheduler_log.h"
@@ -267,12 +268,19 @@ static t_scheduler_syscall_resultado atender_mem_con_recursos(t_scheduler_state 
         return SCHED_SYSCALL_CONTINUA;
     }
 
+    /* Motivo descriptivo: OUT_OF_MEMORY cuando la falla fue falta total de
+     * espacio (ni compactando alcanza, analogo al OOM-killer de Linux);
+     * ERROR_MEMORIA queda reservado para errores genuinos del modulo. */
+    const char *motivo =
+        scheduler_ultimo_resultado_memoria() == SCHED_MEM_RESULT_OUT_OF_MEMORY ?
+        "OUT_OF_MEMORY" : "ERROR_MEMORIA";
+
     return scheduler_finalizar_proceso_con_recursos(scheduler,
                                                     registry,
                                                     mutex_table,
                                                     io_scheduler,
                                                     request->pid,
-                                                    "ERROR_MEMORIA",
+                                                    motivo,
                                                     log_finalizacion_out) ?
            SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
 }

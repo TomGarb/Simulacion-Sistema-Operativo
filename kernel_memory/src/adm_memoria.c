@@ -198,6 +198,11 @@ t_resultado_memoria administracion_memoria_crear_segmento(uint32_t pid,
         pthread_mutex_unlock(&mutex_list_huecos_libres);
         pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
 
+        if (libre < tamanio) {
+            log_error(logger,
+                      "OUT_OF_MEMORY: PID %u pidio %u bytes (segmento %u) pero solo hay %u libres en total (ni compactando alcanza)",
+                      pid, tamanio, id_segmento, libre);
+        }
         return (libre >= tamanio) ? MEM_REQUIERE_COMPACTACION : MEM_OUT_OF_MEMORY;
     }
 
