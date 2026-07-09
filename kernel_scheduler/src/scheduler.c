@@ -37,6 +37,13 @@ typedef struct
     uint32_t dispatch_generation;
 } t_compactacion_pendiente;
 
+typedef struct
+{
+    uint32_t pid;
+    uint32_t segmento;
+    uint32_t tamanio;
+} t_memoria_pendiente;
+
 static bool memoria_ok_sinop(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     (void) op;
@@ -59,6 +66,11 @@ static uint64_t ahora_ms(void)
 }
 
 static void destruir_compactacion_pendiente(void *elemento)
+{
+    free(elemento);
+}
+
+static void destruir_memoria_pendiente(void *elemento)
 {
     free(elemento);
 }
@@ -127,6 +139,59 @@ static void quitar_de_todas_las_colas_activas_sin_lock(t_scheduler_state *schedu
     quitar_de_cola_si_esta(scheduler->cola_block, pid);
     quitar_de_cola_si_esta(scheduler->cola_susp_block, pid);
     quitar_de_cola_si_esta(scheduler->cola_susp_ready, pid);
+}
+
+static bool memoria_pendiente_contiene_sin_lock(t_scheduler_state *scheduler, uint32_t pid)
+{
+    if (scheduler == NULL || scheduler->memoria_pendientes == NULL)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < list_size(scheduler->memoria_pendientes); i++)
+    {
+        t_memoria_pendiente *pendiente = list_get(scheduler->memoria_pendientes, i);
+        if (pendiente != NULL && pendiente->pid == pid)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static size_t quitar_memoria_pendiente_sin_lock(t_scheduler_state *scheduler, uint32_t pid)
+{
+    if (scheduler == NULL || scheduler->memoria_pendientes == NULL)
+    {
+        return 0u;
+    }
+
+    size_t removidos = 0u;
+    for (int i = 0; i < list_size(scheduler->memoria_pendientes);)
+    {
+        t_memoria_pendiente *pendiente = list_get(scheduler->memoria_pendientes, i);
+        if (pendiente != NULL && pendiente->pid == pid)
+        {
+            destruir_memoria_pendiente(list_remove(scheduler->memoria_pendientes, i));
+            removidos++;
+        }
+        else
+        {
+            i++;
+        }
+    }
+    return removidos;
+}
+
+static bool reencolar_memoria_pendiente_sin_lock(t_scheduler_state *scheduler, t_memoria_pendiente *pendiente)
+{
+    if (scheduler == NULL || scheduler->memoria_pendientes == NULL || pendiente == NULL ||
+        memoria_pendiente_contiene_sin_lock(scheduler, pendiente->pid))
+    {
+        return false;
+    }
+    list_add(scheduler->memoria_pendientes, pendiente);
+    return true;
 }
 
 static bool prioridad_valida_cmn_sin_lock(t_scheduler_state *scheduler, int prioridad)
@@ -395,13 +460,14 @@ t_scheduler_state *scheduler_crear(t_scheduler_mem_sender enviar_memoria, void *
     scheduler->queue_preemption = false;
     scheduler->compactacion_en_curso = false;
     scheduler->compactacion_pendientes = list_create();
+    scheduler->memoria_pendientes = list_create();
     scheduler->enviar_memoria = enviar_memoria != NULL ? enviar_memoria : memoria_ok_sinop;
     scheduler->memoria_ctx = memoria_ctx;
 
     if (scheduler->pcbs == NULL || scheduler->cola_new == NULL || scheduler->cola_ready == NULL ||
         scheduler->cola_block == NULL || scheduler->cola_susp_block == NULL ||
         scheduler->cola_susp_ready == NULL || scheduler->cola_exit == NULL ||
-        scheduler->compactacion_pendientes == NULL)
+        scheduler->compactacion_pendientes == NULL || scheduler->memoria_pendientes == NULL)
     {
         scheduler_destruir(scheduler);
         return NULL;
@@ -426,6 +492,10 @@ void scheduler_destruir(t_scheduler_state *scheduler)
     if (scheduler->compactacion_pendientes != NULL)
     {
         list_destroy_and_destroy_elements(scheduler->compactacion_pendientes, destruir_compactacion_pendiente);
+    }
+    if (scheduler->memoria_pendientes != NULL)
+    {
+        list_destroy_and_destroy_elements(scheduler->memoria_pendientes, destruir_memoria_pendiente);
     }
     free(scheduler->algoritmos_cmn);
     if (scheduler->pcbs != NULL)
@@ -583,6 +653,7 @@ bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, con
     {
         pthread_mutex_lock(&scheduler->mutex);
         quitar_de_todas_las_colas_activas_sin_lock(scheduler, pid);
+        quitar_memoria_pendiente_sin_lock(scheduler, pid);
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
         pcb->suspendido_desde_ms = 0;
@@ -673,6 +744,48 @@ bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
     return ok;
 }
 
+bool scheduler_bloquear_por_memoria(t_scheduler_state *scheduler,
+                                    t_peer_registry *registry,
+                                    uint32_t pid,
+                                    uint32_t segmento,
+                                    uint32_t tamanio)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    t_memoria_pendiente *pendiente = malloc(sizeof(*pendiente));
+    if (pendiente == NULL)
+    {
+        return false;
+    }
+    pendiente->pid = pid;
+    pendiente->segmento = segmento;
+    pendiente->tamanio = tamanio;
+
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool ok = pcb != NULL && pcb->estado == ESTADO_EXEC &&
+              !memoria_pendiente_contiene_sin_lock(scheduler, pid);
+    if (ok)
+    {
+        pcb_liberar_cpu(pcb);
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
+        cola_pcb_encolar(scheduler->cola_block, pcb);
+        list_add(scheduler->memoria_pendientes, pendiente);
+        pendiente = NULL;
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    if (ok && registry != NULL)
+    {
+        peer_registry_liberar_cpu_por_pid(registry, pid);
+    }
+    free(pendiente);
+    return ok;
+}
+
 bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
 {
     if (scheduler == NULL)
@@ -698,6 +811,109 @@ bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
     }
     pthread_mutex_unlock(&scheduler->mutex);
     return ok;
+}
+
+static bool memoria_pendiente_a_ready(t_scheduler_state *scheduler, uint32_t pid)
+{
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool ok = pcb != NULL && pcb->estado == ESTADO_BLOCK;
+    if (ok)
+    {
+        quitar_de_cola_si_esta(scheduler->cola_block, pid);
+        quitar_memoria_pendiente_sin_lock(scheduler, pid);
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+        cola_pcb_encolar(scheduler->cola_ready, pcb);
+        sem_post(&scheduler->sem_ready);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+    return ok;
+}
+
+static bool memoria_pendiente_rechazada_reencolar(t_scheduler_state *scheduler, t_memoria_pendiente *pendiente)
+{
+    bool reencolada = false;
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = pendiente != NULL ? buscar_pcb_sin_lock(scheduler, pendiente->pid) : NULL;
+    if (pcb != NULL && pcb->estado == ESTADO_BLOCK)
+    {
+        reencolada = reencolar_memoria_pendiente_sin_lock(scheduler, pendiente);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+    return reencolada;
+}
+
+size_t scheduler_reintentar_memoria_pendiente(t_scheduler_state *scheduler,
+                                              t_peer_registry *registry,
+                                              t_mutex_table *mutex_table,
+                                              t_io_scheduler *io_scheduler)
+{
+    if (scheduler == NULL)
+    {
+        return 0u;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    size_t restantes = scheduler->memoria_pendientes != NULL ?
+                       (size_t) list_size(scheduler->memoria_pendientes) : 0u;
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    size_t reanudados = 0u;
+    for (size_t intento = 0; intento < restantes; intento++)
+    {
+        pthread_mutex_lock(&scheduler->mutex);
+        t_memoria_pendiente *pendiente = NULL;
+        if (scheduler->memoria_pendientes != NULL && !list_is_empty(scheduler->memoria_pendientes))
+        {
+            pendiente = list_remove(scheduler->memoria_pendientes, 0);
+        }
+        pthread_mutex_unlock(&scheduler->mutex);
+
+        if (pendiente == NULL)
+        {
+            break;
+        }
+
+        char payload[64];
+        snprintf(payload, sizeof(payload), "%u:%u", pendiente->segmento, pendiente->tamanio);
+        bool ok = scheduler->enviar_memoria(SCHED_MEM_ALLOC,
+                                            pendiente->pid,
+                                            payload,
+                                            scheduler->memoria_ctx);
+        if (ok)
+        {
+            if (memoria_pendiente_a_ready(scheduler, pendiente->pid))
+            {
+                reanudados++;
+            }
+            free(pendiente);
+            continue;
+        }
+
+        t_scheduler_mem_result resultado = scheduler_ultimo_resultado_memoria();
+        if (resultado == SCHED_MEM_RESULT_OUT_OF_MEMORY ||
+            resultado == SCHED_MEM_RESULT_REQUIERE_COMPACTACION)
+        {
+            if (!memoria_pendiente_rechazada_reencolar(scheduler, pendiente))
+            {
+                free(pendiente);
+            }
+            continue;
+        }
+
+        char *log_finalizacion = NULL;
+        scheduler_finalizar_proceso_con_recursos(scheduler,
+                                                 registry,
+                                                 mutex_table,
+                                                 io_scheduler,
+                                                 pendiente->pid,
+                                                 "ERROR_MEMORIA",
+                                                 &log_finalizacion);
+        emitir_log_sin_lock(scheduler, log_finalizacion);
+        free(log_finalizacion);
+        free(pendiente);
+    }
+    return reanudados;
 }
 
 bool scheduler_suspension_timeout_expirado(t_scheduler_state *scheduler, uint32_t pid, uint32_t bloqueo_generation)
@@ -1449,6 +1665,10 @@ size_t scheduler_finalizar_todos_por_bsod(t_scheduler_state *scheduler, t_peer_r
 
     limpiar_pendientes_compactacion_sin_lock(scheduler);
     scheduler->compactacion_en_curso = false;
+    while (scheduler->memoria_pendientes != NULL && !list_is_empty(scheduler->memoria_pendientes))
+    {
+        destruir_memoria_pendiente(list_remove(scheduler->memoria_pendientes, 0));
+    }
 
     for (int i = 0; pids != NULL && i < list_size(scheduler->pcbs); i++)
     {

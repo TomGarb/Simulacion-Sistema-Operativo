@@ -16,17 +16,24 @@ typedef struct
     char paths[32][128];
     bool rechazar_alloc;
     bool rechazar_free;
+    bool oom_alloc;
     size_t cantidad;
 } t_memoria_fake;
 
 static bool memoria_registrar(t_scheduler_mem_op op, uint32_t pid, const char *path, void *ctx)
 {
     t_memoria_fake *fake = ctx;
+    scheduler_registrar_resultado_memoria(SCHED_MEM_RESULT_OK);
     assert(fake->cantidad < 32u);
     fake->ops[fake->cantidad] = op;
     fake->pids[fake->cantidad] = pid;
     snprintf(fake->paths[fake->cantidad], sizeof(fake->paths[fake->cantidad]), "%s", path != NULL ? path : "");
     fake->cantidad++;
+    if (op == SCHED_MEM_ALLOC && fake->oom_alloc)
+    {
+        scheduler_registrar_resultado_memoria(SCHED_MEM_RESULT_OUT_OF_MEMORY);
+        return false;
+    }
     if (op == SCHED_MEM_ALLOC && fake->rechazar_alloc)
     {
         return false;
@@ -195,6 +202,29 @@ int run_test_syscalls(void)
     assert(exec_mem_fail->estado == ESTADO_EXIT);
     assert(peer_registry_cpu_disponibles_count(registry) >= 1u);
     memoria.rechazar_alloc = false;
+
+    t_pcb *exec_mem_wait = crear_y_despachar(scheduler, registry);
+    memoria.oom_alloc = true;
+    t_scheduler_syscall_request mem_wait_req = {
+        .pid = exec_mem_wait->pid,
+        .tipo = SCHED_SYSCALL_MEM_ALLOC,
+        .cantidad_parametros = 2,
+        .parametros = mem_args,
+    };
+    assert(scheduler_atender_syscall_con_recursos(scheduler,
+                                                  registry,
+                                                  NULL,
+                                                  NULL,
+                                                  &mem_wait_req,
+                                                  NULL) == SCHED_SYSCALL_BLOQUEA);
+    assert(exec_mem_wait->estado == ESTADO_BLOCK);
+    assert(peer_registry_cpu_disponibles_count(registry) >= 1u);
+
+    memoria.oom_alloc = false;
+    assert(scheduler_reintentar_memoria_pendiente(scheduler, registry, NULL, NULL) == 1u);
+    assert(exec_mem_wait->estado == ESTADO_READY);
+    assert(memoria.ops[memoria.cantidad - 1u] == SCHED_MEM_ALLOC);
+    assert(memoria.pids[memoria.cantidad - 1u] == exec_mem_wait->pid);
 
     const char *mutex_args[] = {"MUTEX_1"};
     t_scheduler_syscall_request mutex_req = {

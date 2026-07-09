@@ -7,6 +7,18 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+static __thread t_scheduler_mem_result ultimo_resultado_memoria_hilo = SCHED_MEM_RESULT_OK;
+
+t_scheduler_mem_result scheduler_ultimo_resultado_memoria(void)
+{
+    return ultimo_resultado_memoria_hilo;
+}
+
+void scheduler_registrar_resultado_memoria(t_scheduler_mem_result resultado)
+{
+    ultimo_resultado_memoria_hilo = resultado;
+}
+
 const char *scheduler_syscall_nombre(t_scheduler_syscall_tipo tipo)
 {
     switch (tipo)
@@ -29,6 +41,11 @@ static bool request_tiene_parametros(const t_scheduler_syscall_request *request,
 {
     return request != NULL && request->cantidad_parametros == cantidad &&
            (cantidad == 0u || request->parametros != NULL);
+}
+
+static uint32_t parametro_uint(const char *valor)
+{
+    return (uint32_t) strtoul(valor != NULL ? valor : "0", NULL, 10);
 }
 
 static t_scheduler_syscall_resultado bloquear_por_syscall(t_scheduler_state *scheduler,
@@ -266,6 +283,19 @@ static t_scheduler_syscall_resultado atender_mem_con_recursos(t_scheduler_state 
     if (ok)
     {
         return SCHED_SYSCALL_CONTINUA;
+    }
+
+    if (request->tipo == SCHED_SYSCALL_MEM_ALLOC &&
+        scheduler_ultimo_resultado_memoria() == SCHED_MEM_RESULT_OUT_OF_MEMORY)
+    {
+        uint32_t segmento = parametro_uint(request->parametros[0]);
+        uint32_t tamanio = parametro_uint(request->parametros[1]);
+        return scheduler_bloquear_por_memoria(scheduler,
+                                              registry,
+                                              request->pid,
+                                              segmento,
+                                              tamanio) ?
+               SCHED_SYSCALL_BLOQUEA : SCHED_SYSCALL_ERROR;
     }
 
     /* Motivo descriptivo: OUT_OF_MEMORY cuando la falla fue falta total de

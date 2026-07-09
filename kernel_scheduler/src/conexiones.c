@@ -582,6 +582,10 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
 
         case OP_FIN_COMPACTACION:
             scheduler_compactacion_finalizar(runtime->scheduler);
+            scheduler_reintentar_memoria_pendiente(runtime->scheduler,
+                                                   runtime->registry,
+                                                   runtime->mutex_table,
+                                                   runtime->io_scheduler);
             scheduler_reintentar_desuspender(runtime->scheduler);
             if (logger != NULL)
             {
@@ -596,6 +600,10 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
             return true;
 
         case OP_MEMORIA_DISPONIBLE:
+            scheduler_reintentar_memoria_pendiente(runtime->scheduler,
+                                                   runtime->registry,
+                                                   runtime->mutex_table,
+                                                   runtime->io_scheduler);
             scheduler_reintentar_desuspender(runtime->scheduler);
             replanificar_cpu(runtime);
             return true;

@@ -22,7 +22,6 @@ extern t_mutex_table *mutex_table_global;
 extern t_io_scheduler *io_scheduler_global;
 
 extern t_log* logger;
-t_scheduler_mem_result scheduler_ultimo_resultado_memoria(void);
 extern int    fd_kernel_memory;
 
 bool inicializar_globals(const char *initial_process_path);
