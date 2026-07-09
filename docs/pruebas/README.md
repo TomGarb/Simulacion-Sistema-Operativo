@@ -8,6 +8,8 @@ Esta carpeta concentra la documentacion para validar el TP contra las pruebas fi
 | --- | --- |
 | [`PRUEBAS FINALES.md`](./PRUEBAS%20FINALES.md) | Fuente principal de catedra para la evaluacion final. |
 | [`resultados-esperados.md`](./resultados-esperados.md) | Guia operativa prueba por prueba: que levantar, que configurar y que observar en logs. |
+| [`diagnostico-pruebas-finales.md`](./diagnostico-pruebas-finales.md) | Diagnostico de red flags observado al correr las pruebas finales con logs y timestamps. |
+| [`auditoria-hardcode-logs.md`](./auditoria-hardcode-logs.md) | Revision de hardcode, logs y acoplamientos ambientales en codigo/configs. |
 | [`red-vms.md`](./red-vms.md) | Distribucion de modulos por VM y ajustes de IP/puertos para correr distribuido. |
 | [`putty.md`](./putty.md) | Sesiones SSH recomendadas desde Windows con PuTTY. |
 
