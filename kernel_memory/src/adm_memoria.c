@@ -17,7 +17,7 @@ static bool hueco_menor_base(void* a, void* b) {
  * asignacion fisica). El caller debe tener tomado mutex_dic_tablas_segmentos. */
 static t_list* obtener_tabla_segmentos(uint32_t pid) {
     char str_pid[16];
-    sprintf(str_pid, "%u", pid);
+    snprintf(str_pid, sizeof(str_pid), "%u", pid);
     return (t_list*) dictionary_get(dic_tablas_segmentos, str_pid);
 }
 

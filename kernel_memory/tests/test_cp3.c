@@ -211,9 +211,21 @@ static void enviar_paquete_simple(int fd, t_op_code op, t_buffer* buffer) {
     paquete_destruir(paquete);
 }
 
+static t_paquete* recibir_paquete_ignorar_notificacion_memoria(int fd) {
+    while (true) {
+        t_paquete* respuesta = recibir_paquete(fd);
+        assert(respuesta != NULL);
+        if (respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE &&
+            (respuesta->buffer == NULL || respuesta->buffer->size == 0)) {
+            paquete_destruir(respuesta);
+            continue;
+        }
+        return respuesta;
+    }
+}
+
 static t_resultado_memoria recibir_resultado_memoria(int fd) {
-    t_paquete* respuesta = recibir_paquete(fd);
-    assert(respuesta != NULL);
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
     assert(respuesta->codigo_operacion == OP_RESULTADO_OPERACION_MEMORIA);
     assert(respuesta->buffer != NULL);
     assert(respuesta->buffer->size >= sizeof(uint32_t));
@@ -294,8 +306,7 @@ static char* scheduler_leer_memoria_ok(int fd,
     buffer_agregar_uint32(buffer, tamanio);
     enviar_paquete_simple(fd, OP_LEER_MEMORIA, buffer);
 
-    t_paquete* respuesta = recibir_paquete(fd);
-    assert(respuesta != NULL);
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
     assert(respuesta->codigo_operacion == OP_LEER_MEMORIA);
     uint32_t len = 0;
     char* datos = buffer_leer_string(respuesta->buffer, &len);
@@ -325,8 +336,7 @@ static t_resultado_memoria scheduler_operacion_pid(int fd, t_op_code op, uint32_
 
 static uint32_t scheduler_memoria_disponible(int fd) {
     enviar_paquete_simple(fd, OP_MEMORIA_DISPONIBLE, buffer_crear(0));
-    t_paquete* respuesta = recibir_paquete(fd);
-    assert(respuesta != NULL);
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
     assert(respuesta->codigo_operacion == OP_MEMORIA_DISPONIBLE);
     uint32_t libre = buffer_leer_uint32(respuesta->buffer);
     paquete_destruir(respuesta);
@@ -338,8 +348,7 @@ static t_contexto* cpu_obtener_contexto(int fd, uint32_t pid) {
     buffer_agregar_uint32(buffer, pid);
     enviar_paquete_simple(fd, OP_OBTENER_CONTEXTO, buffer);
 
-    t_paquete* respuesta = recibir_paquete(fd);
-    assert(respuesta != NULL);
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
     assert(respuesta->codigo_operacion == OP_OBTENER_CONTEXTO);
     t_contexto* contexto = buffer_leer_contexto(respuesta->buffer);
     paquete_destruir(respuesta);
@@ -352,8 +361,7 @@ static char* cpu_obtener_instruccion(int fd, uint32_t pid, uint32_t pc) {
     buffer_agregar_uint32(buffer, pc);
     enviar_paquete_simple(fd, OP_OBTENER_INSTRUCCION, buffer);
 
-    t_paquete* respuesta = recibir_paquete(fd);
-    assert(respuesta != NULL);
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
     assert(respuesta->codigo_operacion == OP_OBTENER_INSTRUCCION);
     uint32_t len = 0;
     char* instruccion = buffer_leer_string(respuesta->buffer, &len);
@@ -366,6 +374,11 @@ static void cpu_actualizar_contexto(int fd, t_contexto* contexto) {
     t_buffer* buffer = buffer_crear(40 + (uint32_t) list_size(contexto->tabla_segmentos) * 12);
     buffer_agregar_contexto(buffer, contexto);
     enviar_paquete_simple(fd, OP_ACTUALIZAR_CONTEXTO, buffer);
+
+    t_paquete* respuesta = recibir_paquete_ignorar_notificacion_memoria(fd);
+    assert(respuesta->codigo_operacion == OP_ACTUALIZAR_CONTEXTO);
+    assert(buffer_leer_uint32(respuesta->buffer) == contexto->pid);
+    paquete_destruir(respuesta);
 }
 
 static void* handler_scheduler_test_loop(void* arg) {
@@ -553,11 +566,13 @@ static void test_suspender_y_desuspender_con_swap(void) {
     crear_tabla_pid(9);
 
     assert(administracion_memoria_crear_segmento(9, 0, 8) == MEM_OK);
+    assert(administracion_memoria_crear_segmento(9, 1, 4) == MEM_OK);
     char datos[] = "ABCDEFGH";
     assert(traduccion_escribir(9, 0, 8, datos) == MEM_OK);
 
     assert(swap_admin_suspender_proceso(9) == MEM_OK);
     assert(buscar_segmento(9, 0) == NULL);
+    assert(buscar_segmento(9, 1) == NULL);
     assert(administracion_memoria_espacio_libre() == 16);
 
     char datos_actualizados[] = "WXYZ";
@@ -569,6 +584,13 @@ static void test_suspender_y_desuspender_con_swap(void) {
     free(lectura_suspendida.datos);
 
     memset(fake_stick.memoria, 0, sizeof(fake_stick.memoria));
+
+    crear_tabla_pid(10);
+    assert(administracion_memoria_crear_segmento(10, 0, 8) == MEM_OK);
+    assert(swap_admin_desuspender_proceso(9) == MEM_OUT_OF_MEMORY);
+    assert(buscar_segmento(9, 0) == NULL);
+    assert(buscar_segmento(9, 1) == NULL);
+    assert(administracion_memoria_eliminar_segmento(10, 0) == MEM_OK);
 
     assert(swap_admin_desuspender_proceso(9) == MEM_OK);
     t_lectura_usuario lectura = traduccion_leer(9, 0, 8);

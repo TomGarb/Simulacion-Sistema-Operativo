@@ -45,7 +45,7 @@ static t_resultado_memoria traducir_direccion(uint32_t pid,
     uint32_t desplazamiento = dir_logica % memoria_config.SEGMENT_MAX_SIZE;
 
     char str_pid[16];
-    sprintf(str_pid, "%u", pid);
+    snprintf(str_pid, sizeof(str_pid), "%u", pid);
 
     pthread_mutex_lock(&mutex_dic_tablas_segmentos);
     t_list* tabla = (t_list*) dictionary_get(dic_tablas_segmentos, str_pid);

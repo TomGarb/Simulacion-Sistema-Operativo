@@ -296,6 +296,17 @@ static void restaurar_segmentos_copiados(uint32_t pid, t_list* segmentos_swap, i
     }
 }
 
+static uint32_t tamanio_total_segmentos_swap(t_list* segmentos_swap) {
+    uint32_t total = 0;
+    for (int i = 0; segmentos_swap != NULL && i < list_size(segmentos_swap); i++) {
+        t_segmento_swap_info* info = list_get(segmentos_swap, i);
+        if (info != NULL) {
+            total += info->tamanio;
+        }
+    }
+    return total;
+}
+
 void swap_admin_configurar(uint32_t block_size, uint32_t total_size) {
     pthread_mutex_lock(&mutex_swap);
     list_clean_and_destroy_elements(list_bloques_swap_libres, free);
@@ -419,6 +430,13 @@ t_resultado_memoria swap_admin_desuspender_proceso(uint32_t pid) {
         free(key);
         pthread_mutex_unlock(&mutex_swap);
         return MEM_ERROR;
+    }
+
+    uint32_t necesario = tamanio_total_segmentos_swap(segmentos_swap);
+    if (administracion_memoria_espacio_libre() < necesario) {
+        free(key);
+        pthread_mutex_unlock(&mutex_swap);
+        return MEM_OUT_OF_MEMORY;
     }
 
     t_list* creados = list_create();

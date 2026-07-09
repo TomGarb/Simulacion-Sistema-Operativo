@@ -67,7 +67,7 @@ void handler_cpu(int socket) {
             case OP_OBTENER_CONTEXTO: {
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 char str_pid[16];
-                sprintf(str_pid, "%u", pid);
+                snprintf(str_pid, sizeof(str_pid), "%u", pid);
 
                 pthread_mutex_lock(&mutex_dic_contextos);
                 t_contexto* ctx = (t_contexto*) dictionary_get(dic_contextos, str_pid);
@@ -109,8 +109,9 @@ void handler_cpu(int socket) {
             }
             case OP_ACTUALIZAR_CONTEXTO: {
                 t_contexto* new_ctx = buffer_leer_contexto(paquete->buffer);
+                uint32_t pid_actualizado = new_ctx->pid;
                 char str_pid[16];
-                sprintf(str_pid, "%u", new_ctx->pid);
+                snprintf(str_pid, sizeof(str_pid), "%u", pid_actualizado);
 
                 pthread_mutex_lock(&mutex_dic_contextos);
                 t_contexto* current_ctx = (t_contexto*) dictionary_get(dic_contextos, str_pid);
@@ -126,7 +127,7 @@ void handler_cpu(int socket) {
                  * otra CPU podia pedir el contexto y recibir registros viejos
                  * (carrera con 2+ CPUs). Se responde eco del PID. */
                 t_buffer* ack_buf = buffer_crear(sizeof(uint32_t));
-                buffer_agregar_uint32(ack_buf, (uint32_t) atoi(str_pid));
+                buffer_agregar_uint32(ack_buf, pid_actualizado);
                 t_paquete* ack = paquete_crear(OP_ACTUALIZAR_CONTEXTO, ack_buf);
                 enviar_paquete(ack, socket);
                 paquete_destruir(ack);
@@ -139,7 +140,7 @@ void handler_cpu(int socket) {
                 usleep(memoria_config.INSTRUCTION_DELAY * 1000); /* el delay viene en milisegundos, usleep espera microsegundos */
 
                 char str_pid[16];
-                sprintf(str_pid, "%u", pid);
+                snprintf(str_pid, sizeof(str_pid), "%u", pid);
 
                 char* instruccion = "EXIT"; /* si el PC esta fuera de rango devolvemos EXIT por defecto */
 

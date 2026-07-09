@@ -65,7 +65,7 @@ static bool construir_path_script_seguro(const char* script_path_rel,
         return false;
     }
 
-    strcpy(destino, path_script_real);
+    snprintf(destino, destino_size, "%s", path_script_real);
     return true;
 }
 
@@ -160,7 +160,7 @@ void handler_scheduler(int socket) {
 
                 pthread_mutex_lock(&mutex_dic_archivos_scripts);
                 char str_pid[16];
-                sprintf(str_pid, "%u", pid);
+                snprintf(str_pid, sizeof(str_pid), "%u", pid);
                 dictionary_put(dic_archivos_scripts, str_pid, lineas_script);
                 pthread_mutex_unlock(&mutex_dic_archivos_scripts);
 
@@ -181,7 +181,7 @@ void handler_scheduler(int socket) {
             case OP_FINALIZAR_PROCESO: {
                 uint32_t pid = buffer_leer_uint32(paquete->buffer);
                 char str_pid[16];
-                sprintf(str_pid, "%u", pid);
+                snprintf(str_pid, sizeof(str_pid), "%u", pid);
 
                 administracion_memoria_liberar_segmentos_proceso(pid);
                 swap_admin_liberar_proceso(pid);
@@ -201,6 +201,7 @@ void handler_scheduler(int socket) {
                 if (segs) list_destroy_and_destroy_elements(segs, free);
                 pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
 
+                scheduler_notificar_memoria_disponible();
                 break;
             }
             case OP_LEER_MEMORIA: {
@@ -266,6 +267,9 @@ void handler_scheduler(int socket) {
                     administracion_memoria_eliminar_segmento(pid, id_segmento);
 
                 enviar_resultado_memoria(socket, resultado);
+                if (resultado == MEM_OK) {
+                    scheduler_notificar_memoria_disponible();
+                }
                 break;
             }
             case OP_SUSPENDER_PROCESO: {
