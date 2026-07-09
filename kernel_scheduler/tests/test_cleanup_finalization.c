@@ -200,10 +200,21 @@ int run_test_cleanup_finalization(void)
                                                   mutexes,
                                                   io_scheduler,
                                                   &mem_fail,
-                                                  NULL) == SCHED_SYSCALL_FINALIZA);
-    assert(mem_fail_owner->estado == ESTADO_EXIT);
-    assert(mutex_table_owner(mutexes, "MUTEX_B") == MUTEX_TABLE_SIN_OWNER);
+                                                  NULL) == SCHED_SYSCALL_BLOQUEA);
+    assert(mem_fail_owner->estado == ESTADO_BLOCK);
+    assert(mem_fail_owner->mem_alloc_pendiente);
+    assert(mutex_table_owner(mutexes, "MUTEX_B") == mem_fail_owner->pid);
     memoria.rechazar_alloc = false;
+    assert(scheduler_finalizar_proceso_con_recursos(scheduler,
+                                                    registry,
+                                                    mutexes,
+                                                    io_scheduler,
+                                                    mem_fail_owner->pid,
+                                                    "ERROR",
+                                                    NULL));
+    assert(mem_fail_owner->estado == ESTADO_EXIT);
+    assert(!mem_fail_owner->mem_alloc_pendiente);
+    assert(mutex_table_owner(mutexes, "MUTEX_B") == MUTEX_TABLE_SIN_OWNER);
 
     t_pcb *exit_pid = crear_exec(scheduler, registry, 65);
     t_scheduler_syscall_request exit_request = {

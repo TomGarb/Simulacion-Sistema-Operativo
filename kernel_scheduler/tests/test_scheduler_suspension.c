@@ -1,6 +1,7 @@
 #include "conexiones.h"
 #include "io_scheduler.h"
 #include "scheduler.h"
+#include "syscalls.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -13,6 +14,7 @@ typedef struct
     uint32_t pids[32];
     bool rechazar_susp_pid[32];
     bool rechazar_desusp_pid[32];
+    bool rechazar_alloc;
     size_t cantidad;
 } t_mem_susp_fake;
 
@@ -29,6 +31,10 @@ static bool memoria_suspension(t_scheduler_mem_op op, uint32_t pid, const char *
         return false;
     }
     if (op == SCHED_MEM_DESUSPENDER_PROCESO && fake->rechazar_desusp_pid[pid])
+    {
+        return false;
+    }
+    if (op == SCHED_MEM_ALLOC && fake->rechazar_alloc)
     {
         return false;
     }
@@ -165,6 +171,44 @@ int run_test_scheduler_suspension(void)
     assert(p0->estado == ESTADO_EXIT);
     assert(p1->estado == ESTADO_EXIT);
     assert(p2->estado == ESTADO_EXIT);
+
+    peer_registry_destroy(registry);
+    scheduler_destruir(scheduler);
+
+    t_mem_susp_fake memoria_alloc = {0};
+    scheduler = scheduler_crear(memoria_suspension, &memoria_alloc);
+    registry = peer_registry_create();
+    assert(scheduler != NULL);
+    assert(registry != NULL);
+
+    t_pcb *p_mem = crear_exec_susp(scheduler, registry, 505, 1);
+    memoria_alloc.rechazar_alloc = true;
+    const char *mem_args[] = {"3", "32"};
+    t_scheduler_syscall_request mem_req = {
+        .pid = p_mem->pid,
+        .tipo = SCHED_SYSCALL_MEM_ALLOC,
+        .cantidad_parametros = 2,
+        .parametros = mem_args,
+    };
+    assert(scheduler_atender_syscall(scheduler, registry, &mem_req) == SCHED_SYSCALL_BLOQUEA);
+    assert(p_mem->estado == ESTADO_BLOCK);
+    assert(p_mem->mem_alloc_pendiente);
+
+    t_dispatch_susp_fake dispatch_mem = {0};
+    t_conexiones_runtime runtime_mem = {
+        .scheduler = scheduler,
+        .registry = registry,
+        .algoritmo = CONEXIONES_PLANIFICACION_FIFO,
+        .enviar_dispatch = dispatch_suspension,
+        .dispatch_ctx = &dispatch_mem,
+    };
+    memoria_alloc.rechazar_alloc = false;
+    t_paquete *memoria_disponible_alloc = paquete_vacio_susp(OP_MEMORIA_DISPONIBLE);
+    assert(conexiones_procesar_paquete_kernel_memory(&runtime_mem, memoria_disponible_alloc));
+    paquete_destruir(memoria_disponible_alloc);
+    assert(!p_mem->mem_alloc_pendiente);
+    assert(p_mem->estado == ESTADO_READY || p_mem->estado == ESTADO_EXEC);
+    assert(memoria_alloc.ops[memoria_alloc.cantidad - 1u] == SCHED_MEM_ALLOC);
 
     peer_registry_destroy(registry);
     scheduler_destruir(scheduler);

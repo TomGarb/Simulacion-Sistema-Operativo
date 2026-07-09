@@ -191,10 +191,18 @@ int run_test_syscalls(void)
         .cantidad_parametros = 2,
         .parametros = mem_args,
     };
-    assert(scheduler_atender_syscall(scheduler, registry, &mem_fail_req) == SCHED_SYSCALL_FINALIZA);
-    assert(exec_mem_fail->estado == ESTADO_EXIT);
+    assert(scheduler_atender_syscall(scheduler, registry, &mem_fail_req) == SCHED_SYSCALL_BLOQUEA);
+    assert(exec_mem_fail->estado == ESTADO_BLOCK);
+    assert(exec_mem_fail->mem_alloc_pendiente);
+    assert(exec_mem_fail->mem_alloc_segmento == 0u);
+    assert(exec_mem_fail->mem_alloc_tamanio == 64u);
     assert(peer_registry_cpu_disponibles_count(registry) >= 1u);
     memoria.rechazar_alloc = false;
+    assert(scheduler_reintentar_mem_alloc_pendientes(scheduler) == 1u);
+    assert(exec_mem_fail->estado == ESTADO_READY);
+    assert(!exec_mem_fail->mem_alloc_pendiente);
+    assert(memoria.ops[memoria.cantidad - 1u] == SCHED_MEM_ALLOC);
+    assert(memoria.pids[memoria.cantidad - 1u] == exec_mem_fail->pid);
 
     const char *mutex_args[] = {"MUTEX_1"};
     t_scheduler_syscall_request mutex_req = {

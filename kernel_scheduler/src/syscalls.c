@@ -7,6 +7,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+__attribute__((weak)) t_scheduler_mem_result scheduler_ultimo_resultado_memoria(void)
+{
+    return SCHED_MEM_RESULT_OUT_OF_MEMORY;
+}
+
 const char *scheduler_syscall_nombre(t_scheduler_syscall_tipo tipo)
 {
     switch (tipo)
@@ -74,6 +79,32 @@ static t_scheduler_syscall_resultado finalizar_liberando_cpu(t_scheduler_state *
     }
     return scheduler_finalizar_proceso(scheduler, pid, motivo) ?
            SCHED_SYSCALL_FINALIZA : SCHED_SYSCALL_ERROR;
+}
+
+static uint32_t parse_uint32_param(const char *valor)
+{
+    return valor != NULL ? (uint32_t) strtoul(valor, NULL, 10) : 0u;
+}
+
+static t_scheduler_syscall_resultado bloquear_por_mem_alloc(t_scheduler_state *scheduler,
+                                                            t_peer_registry *registry,
+                                                            uint32_t pid,
+                                                            const char *segmento,
+                                                            const char *tamanio)
+{
+    bool ok = scheduler_bloquear_mem_alloc_pendiente(scheduler,
+                                                     pid,
+                                                     parse_uint32_param(segmento),
+                                                     parse_uint32_param(tamanio));
+    if (!ok)
+    {
+        return SCHED_SYSCALL_ERROR;
+    }
+    if (registry != NULL)
+    {
+        peer_registry_liberar_cpu_por_pid(registry, pid);
+    }
+    return SCHED_SYSCALL_BLOQUEA;
 }
 
 static t_scheduler_syscall_resultado atender_init_proc(t_scheduler_state *scheduler,
@@ -221,9 +252,19 @@ static t_scheduler_syscall_resultado atender_mem_mock(t_scheduler_state *schedul
     if (request->tipo == SCHED_SYSCALL_MEM_ALLOC)
     {
         snprintf(payload, sizeof(payload), "%s:%s", request->parametros[0], request->parametros[1]);
-        return scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_ALLOC, request->pid, payload) ?
-               SCHED_SYSCALL_CONTINUA :
-               finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_MEMORIA");
+        if (scheduler_enviar_memoria_mock(scheduler, SCHED_MEM_ALLOC, request->pid, payload))
+        {
+            return SCHED_SYSCALL_CONTINUA;
+        }
+        if (scheduler_ultimo_resultado_memoria() == SCHED_MEM_RESULT_OUT_OF_MEMORY)
+        {
+            return bloquear_por_mem_alloc(scheduler,
+                                          registry,
+                                          request->pid,
+                                          request->parametros[0],
+                                          request->parametros[1]);
+        }
+        return finalizar_liberando_cpu(scheduler, registry, request->pid, "ERROR_MEMORIA");
     }
 
     snprintf(payload, sizeof(payload), "%s", request->parametros[0]);
@@ -268,8 +309,17 @@ static t_scheduler_syscall_resultado atender_mem_con_recursos(t_scheduler_state 
         return SCHED_SYSCALL_CONTINUA;
     }
 
-    /* Motivo descriptivo: OUT_OF_MEMORY cuando la falla fue falta total de
-     * espacio (ni compactando alcanza, analogo al OOM-killer de Linux);
+    if (request->tipo == SCHED_SYSCALL_MEM_ALLOC &&
+        scheduler_ultimo_resultado_memoria() == SCHED_MEM_RESULT_OUT_OF_MEMORY)
+    {
+        return bloquear_por_mem_alloc(scheduler,
+                                      registry,
+                                      request->pid,
+                                      request->parametros[0],
+                                      request->parametros[1]);
+    }
+
+    /* Motivo descriptivo: OUT_OF_MEMORY queda para un MEM_ALLOC imposible;
      * ERROR_MEMORIA queda reservado para errores genuinos del modulo. */
     const char *motivo =
         scheduler_ultimo_resultado_memoria() == SCHED_MEM_RESULT_OUT_OF_MEMORY ?

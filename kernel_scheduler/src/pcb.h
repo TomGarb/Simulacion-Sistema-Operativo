@@ -30,6 +30,9 @@ typedef struct
     uint32_t bloqueo_generation;
     uint64_t suspendido_desde_ms;
     bool desalojo_prioridad_pendiente;
+    bool mem_alloc_pendiente;
+    uint32_t mem_alloc_segmento;
+    uint32_t mem_alloc_tamanio;
     t_list *mutexes_tomados;
 } t_pcb;
 

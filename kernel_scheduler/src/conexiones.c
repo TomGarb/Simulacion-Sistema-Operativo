@@ -545,6 +545,7 @@ bool conexiones_procesar_paquete_io(t_conexiones_runtime *runtime, int fd_io, t_
         io_scheduler_despachar_disponibles(runtime->io_scheduler, IO_STDIN);
         io_scheduler_despachar_disponibles(runtime->io_scheduler, IO_STDOUT);
         scheduler_reintentar_desuspender(runtime->scheduler);
+        scheduler_reintentar_mem_alloc_pendientes(runtime->scheduler);
         replanificar_cpu(runtime);
     }
     return ok;
@@ -583,6 +584,7 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
         case OP_FIN_COMPACTACION:
             scheduler_compactacion_finalizar(runtime->scheduler);
             scheduler_reintentar_desuspender(runtime->scheduler);
+            scheduler_reintentar_mem_alloc_pendientes(runtime->scheduler);
             if (logger != NULL)
             {
                 log_info(logger, "## Fin de compactación");
@@ -597,6 +599,7 @@ bool conexiones_procesar_paquete_kernel_memory(t_conexiones_runtime *runtime, t_
 
         case OP_MEMORIA_DISPONIBLE:
             scheduler_reintentar_desuspender(runtime->scheduler);
+            scheduler_reintentar_mem_alloc_pendientes(runtime->scheduler);
             replanificar_cpu(runtime);
             return true;
 

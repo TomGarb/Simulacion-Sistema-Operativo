@@ -118,9 +118,14 @@ bool scheduler_finalizar_proceso_con_recursos(t_scheduler_state *scheduler,
                                               const char *motivo,
                                               char **log_out);
 bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
+bool scheduler_bloquear_mem_alloc_pendiente(t_scheduler_state *scheduler,
+                                            uint32_t pid,
+                                            uint32_t segmento,
+                                            uint32_t tamanio);
 bool scheduler_desbloquear_proceso(t_scheduler_state *scheduler, uint32_t pid);
 bool scheduler_suspension_timeout_expirado(t_scheduler_state *scheduler, uint32_t pid, uint32_t bloqueo_generation);
 size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler);
+size_t scheduler_reintentar_mem_alloc_pendientes(t_scheduler_state *scheduler);
 size_t scheduler_dispatch_fifo(t_scheduler_state *scheduler,
                                t_peer_registry *registry,
                                t_scheduler_dispatch_sender enviar_dispatch,

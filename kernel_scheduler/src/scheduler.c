@@ -6,6 +6,7 @@
 #include "globals.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
@@ -118,6 +119,18 @@ static bool transicionar_con_log_sin_lock(t_scheduler_state *scheduler, t_pcb *p
 static bool quitar_de_cola_si_esta(t_cola_pcb *cola, uint32_t pid)
 {
     return cola_pcb_quitar(cola, pid) != NULL;
+}
+
+static void limpiar_mem_alloc_pendiente(t_pcb *pcb)
+{
+    if (pcb == NULL)
+    {
+        return;
+    }
+
+    pcb->mem_alloc_pendiente = false;
+    pcb->mem_alloc_segmento = 0;
+    pcb->mem_alloc_tamanio = 0;
 }
 
 static void quitar_de_todas_las_colas_activas_sin_lock(t_scheduler_state *scheduler, uint32_t pid)
@@ -586,6 +599,7 @@ bool scheduler_finalizar_proceso(t_scheduler_state *scheduler, uint32_t pid, con
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
         pcb->suspendido_desde_ms = 0;
+        limpiar_mem_alloc_pendiente(pcb);
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
         pthread_mutex_unlock(&scheduler->mutex);
@@ -668,6 +682,33 @@ bool scheduler_bloquear_proceso(t_scheduler_state *scheduler, uint32_t pid)
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
         cola_pcb_encolar(scheduler->cola_block, pcb);
         iniciar_timer_suspension(scheduler, pcb);
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+    return ok;
+}
+
+bool scheduler_bloquear_mem_alloc_pendiente(t_scheduler_state *scheduler,
+                                            uint32_t pid,
+                                            uint32_t segmento,
+                                            uint32_t tamanio)
+{
+    if (scheduler == NULL)
+    {
+        return false;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
+    bool ok = pcb != NULL && pcb->estado == ESTADO_EXEC;
+    if (ok)
+    {
+        pcb_liberar_cpu(pcb);
+        pcb->bloqueo_generation++;
+        pcb->mem_alloc_pendiente = true;
+        pcb->mem_alloc_segmento = segmento;
+        pcb->mem_alloc_tamanio = tamanio;
+        transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
+        cola_pcb_encolar(scheduler->cola_block, pcb);
     }
     pthread_mutex_unlock(&scheduler->mutex);
     return ok;
@@ -837,6 +878,75 @@ size_t scheduler_reintentar_desuspender(t_scheduler_state *scheduler)
         list_destroy(rechazados);
     }
     pthread_mutex_unlock(&scheduler->mutex);
+    return reanudados;
+}
+
+size_t scheduler_reintentar_mem_alloc_pendientes(t_scheduler_state *scheduler)
+{
+    if (scheduler == NULL)
+    {
+        return 0u;
+    }
+
+    t_list *pendientes = list_create();
+    if (pendientes == NULL)
+    {
+        return 0u;
+    }
+
+    pthread_mutex_lock(&scheduler->mutex);
+    for (int i = 0; scheduler->pcbs != NULL && i < list_size(scheduler->pcbs); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->pcbs, i);
+        if (pcb != NULL && pcb->estado == ESTADO_BLOCK && pcb->mem_alloc_pendiente)
+        {
+            list_add(pendientes, pcb);
+        }
+    }
+    pthread_mutex_unlock(&scheduler->mutex);
+
+    size_t reanudados = 0u;
+    for (int i = 0; i < list_size(pendientes); i++)
+    {
+        t_pcb *pcb = list_get(pendientes, i);
+        if (pcb == NULL)
+        {
+            continue;
+        }
+
+        pthread_mutex_lock(&scheduler->mutex);
+        bool vigente = pcb->estado == ESTADO_BLOCK && pcb->mem_alloc_pendiente;
+        uint32_t pid = pcb->pid;
+        uint32_t segmento = pcb->mem_alloc_segmento;
+        uint32_t tamanio = pcb->mem_alloc_tamanio;
+        pthread_mutex_unlock(&scheduler->mutex);
+        if (!vigente)
+        {
+            continue;
+        }
+
+        char payload[64];
+        snprintf(payload, sizeof(payload), "%u:%u", segmento, tamanio);
+        bool ok = scheduler->enviar_memoria(SCHED_MEM_ALLOC, pid, payload, scheduler->memoria_ctx);
+
+        pthread_mutex_lock(&scheduler->mutex);
+        vigente = pcb->estado == ESTADO_BLOCK &&
+                  pcb->mem_alloc_pendiente &&
+                  pcb->mem_alloc_segmento == segmento &&
+                  pcb->mem_alloc_tamanio == tamanio;
+        if (ok && vigente)
+        {
+            quitar_de_cola_si_esta(scheduler->cola_block, pid);
+            limpiar_mem_alloc_pendiente(pcb);
+            transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
+            cola_pcb_encolar(scheduler->cola_ready, pcb);
+            sem_post(&scheduler->sem_ready);
+            reanudados++;
+        }
+        pthread_mutex_unlock(&scheduler->mutex);
+    }
+
+    list_destroy(pendientes);
     return reanudados;
 }
 
@@ -1463,6 +1573,7 @@ size_t scheduler_finalizar_todos_por_bsod(t_scheduler_state *scheduler, t_peer_r
         pcb_liberar_cpu(pcb);
         pcb->desalojo_prioridad_pendiente = false;
         pcb->suspendido_desde_ms = 0;
+        limpiar_mem_alloc_pendiente(pcb);
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_EXIT);
         cola_pcb_encolar(scheduler->cola_exit, pcb);
         char *log_fin = scheduler_log_formatear_finalizacion(pcb->pid, "BSOD");
