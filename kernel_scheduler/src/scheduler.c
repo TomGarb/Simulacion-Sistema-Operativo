@@ -852,7 +852,9 @@ static bool memoria_pendiente_rechazada_reencolar(t_scheduler_state *scheduler, 
     bool reencolada = false;
     pthread_mutex_lock(&scheduler->mutex);
     t_pcb *pcb = pendiente != NULL ? buscar_pcb_sin_lock(scheduler, pendiente->pid) : NULL;
-    if (pcb != NULL && pcb->estado == ESTADO_BLOCK)
+    if (pcb != NULL && (pcb->estado == ESTADO_BLOCK ||
+                        pcb->estado == ESTADO_SUSP_BLOCK ||
+                        pcb->estado == ESTADO_SUSP_READY))
     {
         reencolada = reencolar_memoria_pendiente_sin_lock(scheduler, pendiente);
     }

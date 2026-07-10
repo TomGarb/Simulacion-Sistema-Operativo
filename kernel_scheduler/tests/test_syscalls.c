@@ -226,6 +226,34 @@ int run_test_syscalls(void)
     assert(memoria.ops[memoria.cantidad - 1u] == SCHED_MEM_ALLOC);
     assert(memoria.pids[memoria.cantidad - 1u] == exec_mem_wait->pid);
 
+    t_pcb *exec_mem_wait_susp = crear_y_despachar(scheduler, registry);
+    memoria.oom_alloc = true;
+    t_scheduler_syscall_request mem_wait_susp_req = {
+        .pid = exec_mem_wait_susp->pid,
+        .tipo = SCHED_SYSCALL_MEM_ALLOC,
+        .cantidad_parametros = 2,
+        .parametros = mem_args,
+    };
+    assert(scheduler_atender_syscall_con_recursos(scheduler,
+                                                  registry,
+                                                  NULL,
+                                                  NULL,
+                                                  &mem_wait_susp_req,
+                                                  NULL) == SCHED_SYSCALL_BLOQUEA);
+    assert(exec_mem_wait_susp->estado == ESTADO_BLOCK);
+    assert(scheduler_suspension_timeout_expirado(scheduler,
+                                                 exec_mem_wait_susp->pid,
+                                                 exec_mem_wait_susp->bloqueo_generation));
+    assert(exec_mem_wait_susp->estado == ESTADO_SUSP_BLOCK);
+    assert(scheduler_reintentar_memoria_pendiente(scheduler, registry, NULL, NULL) == 0u);
+    assert(exec_mem_wait_susp->estado == ESTADO_SUSP_BLOCK);
+
+    memoria.oom_alloc = false;
+    assert(scheduler_reintentar_memoria_pendiente(scheduler, registry, NULL, NULL) == 1u);
+    assert(exec_mem_wait_susp->estado == ESTADO_READY);
+    assert(memoria.ops[memoria.cantidad - 1u] == SCHED_MEM_ALLOC);
+    assert(memoria.pids[memoria.cantidad - 1u] == exec_mem_wait_susp->pid);
+
     const char *mutex_args[] = {"MUTEX_1"};
     t_scheduler_syscall_request mutex_req = {
         .pid = exec2->pid,
