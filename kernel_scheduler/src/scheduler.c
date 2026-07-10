@@ -771,10 +771,15 @@ bool scheduler_bloquear_por_memoria(t_scheduler_state *scheduler,
     if (ok)
     {
         pcb_liberar_cpu(pcb);
+        pcb->bloqueo_generation++;   /* invalida timers de bloqueos previos */
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_BLOCK);
         cola_pcb_encolar(scheduler->cola_block, pcb);
         list_add(scheduler->memoria_pendientes, pendiente);
         pendiente = NULL;
+        /* Opcion A: un proceso que espera memoria tambien se suspende por
+         * timeout. La suspension de otros procesos libera memoria; esto
+         * evita el deadlock por espera circular de memoria. */
+        iniciar_timer_suspension(scheduler, pcb);
     }
     pthread_mutex_unlock(&scheduler->mutex);
 
@@ -817,10 +822,22 @@ static bool memoria_pendiente_a_ready(t_scheduler_state *scheduler, uint32_t pid
 {
     pthread_mutex_lock(&scheduler->mutex);
     t_pcb *pcb = buscar_pcb_sin_lock(scheduler, pid);
-    bool ok = pcb != NULL && pcb->estado == ESTADO_BLOCK;
+    /* Un proceso que esperaba memoria pudo suspenderse mientras esperaba.
+     * Al conseguir memoria hay que reintegrarlo a READY desde cualquiera de
+     * los estados de espera, sacandolo de la cola correspondiente. */
+    bool ok = pcb != NULL && (pcb->estado == ESTADO_BLOCK ||
+                              pcb->estado == ESTADO_SUSP_BLOCK ||
+                              pcb->estado == ESTADO_SUSP_READY);
     if (ok)
     {
-        quitar_de_cola_si_esta(scheduler->cola_block, pid);
+        switch (pcb->estado)
+        {
+            case ESTADO_BLOCK:       quitar_de_cola_si_esta(scheduler->cola_block, pid);       break;
+            case ESTADO_SUSP_BLOCK:  quitar_de_cola_si_esta(scheduler->cola_susp_block, pid);  break;
+            case ESTADO_SUSP_READY:  quitar_de_cola_si_esta(scheduler->cola_susp_ready, pid);  break;
+            default: break;
+        }
+        pcb->suspendido_desde_ms = 0;
         quitar_memoria_pendiente_sin_lock(scheduler, pid);
         transicionar_con_log_sin_lock(scheduler, pcb, ESTADO_READY);
         cola_pcb_encolar(scheduler->cola_ready, pcb);
