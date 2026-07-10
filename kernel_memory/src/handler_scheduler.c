@@ -183,7 +183,8 @@ void handler_scheduler(int socket) {
                 char str_pid[16];
                 snprintf(str_pid, sizeof(str_pid), "%u", pid);
 
-                administracion_memoria_liberar_segmentos_proceso(pid);
+                t_resultado_memoria resultado_liberacion =
+                    administracion_memoria_liberar_segmentos_proceso(pid);
                 swap_admin_liberar_proceso(pid);
                 
                 pthread_mutex_lock(&mutex_dic_contextos);
@@ -200,6 +201,12 @@ void handler_scheduler(int socket) {
                 t_list* segs = (t_list*) dictionary_remove(dic_tablas_segmentos, str_pid);
                 if (segs) list_destroy_and_destroy_elements(segs, free);
                 pthread_mutex_unlock(&mutex_dic_tablas_segmentos);
+
+                if (resultado_liberacion == MEM_OK) {
+                    log_info(logger, "## PID: %u - Proceso Finalizado - Recursos liberados", pid);
+                } else {
+                    log_warning(logger, "## PID: %u - Proceso Finalizado - Sin tabla de segmentos para liberar", pid);
+                }
 
                 scheduler_notificar_memoria_disponible();
                 break;
