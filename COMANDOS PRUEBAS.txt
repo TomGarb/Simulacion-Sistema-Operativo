@@ -1,0 +1,326 @@
+# CuervosXeneizes - Comandos para Pruebas en VM
+
+## CONFIGURACION DE RED
+
+Completar las IPs reales que te da cada VM con `ip a` o `hostname -I`.
+
+| PC | Modulo(s) | IP |
+|----|-----------|-----|
+| PC1 | Kernel Memory + Kernel Scheduler + SWAP | IP_PC1 |
+| PC2 | CPU + IO | IP_PC2 |
+| PC3 | Memory Stick(s) | IP_PC3 |
+
+---
+
+## ENTRAR A LAS CONSOLAS POR PUTTY
+
+En PuTTY abrir una sesion SSH por cada consola que necesites:
+
+```
+Host Name: IP_PC1 / IP_PC2 / IP_PC3
+Port: 22
+Connection type: SSH
+Login as: utnso
+Password: password de la VM
+```
+
+Tambien se puede entrar desde terminal:
+
+```bash
+ssh utnso@IP_PC1
+ssh utnso@IP_PC2
+ssh utnso@IP_PC3
+```
+
+Para cada modulo, abrir una consola distinta. En PuTTY podes usar:
+
+```
+Click derecho en la barra de la ventana -> Duplicate Session
+```
+
+---
+
+## CREDENCIALES GIT EN LA VM
+
+```
+user: TU_USUARIO_GITHUB
+pass: TU_PERSONAL_ACCESS_TOKEN
+```
+
+No guardar el token real en el repo. Pegarlo solo cuando GitHub lo pida.
+
+---
+
+## CLONACION RAPIDA (en cada PC)
+
+```bash
+git clone --recurse-submodules --depth 1 --branch main https://github.com/sisoputnfrba/tp-2026-1c-CuervosXeneizes.git
+cd tp-2026-1c-CuervosXeneizes
+git submodule update --init --recursive
+```
+
+Si el repo ya estaba clonado:
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+git pull
+git submodule update --init --recursive --remote
+```
+
+---
+
+## COMPILACION (en cada PC)
+
+```bash
+# Compilar todo el proyecto (desde la raiz)
+make all
+
+# O compilar modulos individualmente
+make -C utils
+make -C kernel_memory
+make -C kernel_scheduler
+make -C cpu
+make -C io
+make -C memory_stick
+make -C swap
+
+# Limpiar y recompilar
+make clean && make all
+```
+
+---
+
+## CAMBIO DE IPs EN ARCHIVOS DE CONFIG
+
+Reemplazar antes de ejecutar:
+
+```
+IP_PC1 = IP real de la VM donde corren Kernel Memory + Kernel Scheduler + SWAP
+IP_PC2 = IP real de la VM donde corren CPU + IO
+IP_PC3 = IP real de la VM donde corren Memory Stick(s)
+```
+
+### En PC1 (Kernel Memory + Kernel Scheduler + SWAP) - IP: IP_PC1
+
+Ejecutar UNA SOLA VEZ en cualquier terminal (modifica los archivos .config):
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+
+# Kernel Scheduler y SWAP apuntan al Kernel Memory de PC1
+find pruebas_configs -type f -name "*.config" -exec sed -i 's/IP_KERNEL_MEMORY=127\.0\.0\.1/IP_KERNEL_MEMORY=IP_PC1/g' {} +
+
+# Si ejecutas los comandos desde la raiz del repo, el basepath debe apuntar al submodule local
+find pruebas_configs -type f -name "kernel_memory.config" -exec sed -i 's|SCRIPTS_BASEPATH=../plug-n-pray-pruebas|SCRIPTS_BASEPATH=plug-n-pray-pruebas|g' {} +
+```
+
+Despues en cada terminal:
+
+```bash
+# Terminal 1 - Kernel Memory
+cd tp-2026-1c-CuervosXeneizes
+./kernel_memory/bin/kernel_memory pruebas_configs/PRUEBA_XXX/kernel_memory.config
+
+# Terminal 2 - SWAP
+cd tp-2026-1c-CuervosXeneizes
+./swap/bin/swap pruebas_configs/PRUEBA_XXX/swap.config
+
+# Terminal 3 - Kernel Scheduler
+cd tp-2026-1c-CuervosXeneizes
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/PRUEBA_XXX/kernel_scheduler.config SCRIPT_XXX.prc
+```
+
+### En PC2 (CPU + IO) - IP: IP_PC2
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+
+# CPU e IO apuntan al Kernel Scheduler de PC1
+find pruebas_configs -type f -name "*.config" -exec sed -i 's/IP_KERNEL_SCHEDULER=127\.0\.0\.1/IP_KERNEL_SCHEDULER=IP_PC1/g' {} +
+
+# CPU tambien apunta al Kernel Memory de PC1
+find pruebas_configs -type f -name "*.config" -exec sed -i 's/IP_KERNEL_MEMORY=127\.0\.0\.1/IP_KERNEL_MEMORY=IP_PC1/g' {} +
+```
+
+Despues en cada terminal:
+
+```bash
+# Terminal CPU
+cd tp-2026-1c-CuervosXeneizes
+./cpu/bin/cpu pruebas_configs/PRUEBA_XXX/cpu.config 0
+
+# Terminal IO SLEEP / STDIN / STDOUT, segun la prueba
+cd tp-2026-1c-CuervosXeneizes
+./io/bin/io pruebas_configs/PRUEBA_XXX/io.config SLEEP
+./io/bin/io pruebas_configs/PRUEBA_XXX/io.config STDIN
+./io/bin/io pruebas_configs/PRUEBA_XXX/io.config STDOUT
+```
+
+### En PC3 (Memory Stick) - IP: IP_PC3
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+
+# Los Memory Stick se publican con la IP de PC3
+find pruebas_configs -type f -name "memory_stick_*.config" -exec sed -i 's/IP_ESCUCHA=127\.0\.0\.1/IP_ESCUCHA=IP_PC3/g' {} +
+
+# Los Memory Stick se conectan al Kernel Memory de PC1
+find pruebas_configs -type f -name "memory_stick_*.config" -exec sed -i 's/IP_KERNEL_MEMORY=127\.0\.0\.1/IP_KERNEL_MEMORY=IP_PC1/g' {} +
+```
+
+Despues en cada terminal:
+
+```bash
+# Una terminal por cada Memory Stick que pida la prueba
+cd tp-2026-1c-CuervosXeneizes
+./memory_stick/bin/memory_stick pruebas_configs/PRUEBA_XXX/memory_stick_1.config TAMANIO
+```
+
+---
+
+## VERIFICAR CAMBIOS
+
+```bash
+# En PC1
+grep -R "IP_KERNEL_MEMORY\\|SCRIPTS_BASEPATH" pruebas_configs
+
+# En PC2
+grep -R "IP_KERNEL_SCHEDULER\\|IP_KERNEL_MEMORY" pruebas_configs
+
+# En PC3
+grep -R "IP_ESCUCHA\\|IP_KERNEL_MEMORY" pruebas_configs
+```
+
+---
+
+CAMBIAR BASE_PATH DE KERNEL MEMORY
+
+PRUEBA BASE PARTE 1
+
+./kernel_memory/bin/kernel_memory pruebas_configs/1_PRUEBA_BASE/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/1_PRUEBA_BASE/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/1_PRUEBA_BASE/memory_stick_1.config 256
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/1_PRUEBA_BASE/kernel_scheduler.config MEMORIA_PRE_0.prc
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config SLEEP
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config STDIN
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config STDOUT
+
+./cpu/bin/cpu pruebas_configs/1_PRUEBA_BASE/cpu.config 0
+
+CERRAR TODO Y SEGUIR CON:
+PRUEBA BASE PARTE 2
+
+./kernel_memory/bin/kernel_memory pruebas_configs/1_PRUEBA_BASE/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/1_PRUEBA_BASE/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/1_PRUEBA_BASE/memory_stick_1.config 256
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/1_PRUEBA_BASE/kernel_scheduler.config MEMORIA_PRE_0.prc
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config SLEEP
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config STDIN
+
+./io/bin/io pruebas_configs/1_PRUEBA_BASE/io.config STDOUT
+
+./cpu/bin/cpu pruebas_configs/1_PRUEBA_BASE/cpu.config 0
+
+PRUEBA MEMORIA
+
+BEST FIT
+
+./kernel_memory/bin/kernel_memory pruebas_configs/3_PRUEBA_MEMORIA_BEST/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/3_PRUEBA_MEMORIA_BEST/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_BEST/memory_stick_1.config 16
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_BEST/memory_stick_2.config 32
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_BEST/memory_stick_3.config 64
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_BEST/memory_stick_4.config 128
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/3_PRUEBA_MEMORIA_BEST/kernel_scheduler.config PLANI_MEM.prc
+
+./cpu/bin/cpu pruebas_configs/3_PRUEBA_MEMORIA_BEST/cpu.config 0
+
+CERRAR TODO Y SEGUIR CON:
+
+WORST FIT
+
+./kernel_memory/bin/kernel_memory pruebas_configs/3_PRUEBA_MEMORIA_WORST/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/3_PRUEBA_MEMORIA_WORST/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_WORST/memory_stick_1.config 16
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_WORST/memory_stick_2.config 32
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_WORST/memory_stick_3.config 64
+
+./memory_stick/bin/memory_stick pruebas_configs/3_PRUEBA_MEMORIA_WORST/memory_stick_4.config 128
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/3_PRUEBA_MEMORIA_WORST/kernel_scheduler.config PLANI_MEM.prc
+
+./cpu/bin/cpu pruebas_configs/3_PRUEBA_MEMORIA_WORST/cpu.config 0
+
+
+PRUEBA CORTO PLAZO
+
+./kernel_memory/bin/kernel_memory pruebas_configs/2_PRUEBA_PCP/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/2_PRUEBA_PCP/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/2_PRUEBA_PCP/memory_stick_1.config 256
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/2_PRUEBA_PCP/kernel_scheduler.config PCP.prc
+
+./io/bin/io pruebas_configs/2_PRUEBA_PCP/io.config SLEEP
+
+./cpu/bin/cpu pruebas_configs/2_PRUEBA_PCP/cpu.config 0
+
+PRUEBA MEDIANO PLAZO
+
+./kernel_memory/bin/kernel_memory pruebas_configs/4_PRUEBA_PMP/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/4_PRUEBA_PMP/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/4_PRUEBA_PMP/memory_stick_1.config 16
+
+./memory_stick/bin/memory_stick pruebas_configs/4_PRUEBA_PMP/memory_stick_2.config 16
+
+./memory_stick/bin/memory_stick pruebas_configs/4_PRUEBA_PMP/memory_stick_3.config 32
+
+./memory_stick/bin/memory_stick pruebas_configs/4_PRUEBA_PMP/memory_stick_4.config 64
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/4_PRUEBA_PMP/kernel_scheduler.config PMP.prc
+
+./io/bin/io pruebas_configs/4_PRUEBA_PMP/io.config SLEEP
+
+./io/bin/io pruebas_configs/4_PRUEBA_PMP/io.config STDIN
+
+./io/bin/io pruebas_configs/4_PRUEBA_PMP/io.config STDOUT
+
+./cpu/bin/cpu pruebas_configs/4_PRUEBA_PMP/cpu.config 0
+
+PRUEBA PHP
+
+./kernel_memory/bin/kernel_memory pruebas_configs/2_PRUEBA_PCP/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/2_PRUEBA_PCP/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/2_PRUEBA_PCP/memory_stick_1.config 256
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/2_PRUEBA_PCP/kernel_scheduler.config PCP.prc
+
+./io/bin/io pruebas_configs/2_PRUEBA_PCP/io.config SLEEP
+
+./cpu/bin/cpu pruebas_configs/2_PRUEBA_PCP/cpu.config 0
