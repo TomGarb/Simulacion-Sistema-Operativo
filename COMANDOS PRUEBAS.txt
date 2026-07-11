@@ -863,7 +863,7 @@ ARCHIVO .PRC CON PLANI_PRE_0  Y MEMORIA_PRE_0
 
 ./memory_stick/bin/memory_stick pruebas_configs/6_ESTABILIDAD/memory_stick_4.config 128
 
-./kernel_scheduler/bin/kernel_scheduler pruebas_configs/6_ESTABILIDAD/kernel_scheduler.config ESTABILIDAD.prc
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/6_ESTABILIDAD/kernel_scheduler.config ES3_2.prc
 
 ./io/bin/io pruebas_configs/6_ESTABILIDAD/io.config SLEEP
 
