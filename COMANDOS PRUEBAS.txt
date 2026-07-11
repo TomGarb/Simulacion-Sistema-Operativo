@@ -832,14 +832,16 @@ PRUEBA MEDIANO PLAZO
 
 PRUEBA PHP
 
-./kernel_memory/bin/kernel_memory pruebas_configs/2_PRUEBA_PCP/kernel_memory.config
+./kernel_memory/bin/kernel_memory pruebas_configs/5_PRUEBA_PHP/kernel_memory.config
 
-./swap/bin/swap pruebas_configs/2_PRUEBA_PCP/swap.config
+./swap/bin/swap pruebas_configs/5_PRUEBA_PHP/swap.config
 
-./memory_stick/bin/memory_stick pruebas_configs/2_PRUEBA_PCP/memory_stick_1.config 256
+./memory_stick/bin/memory_stick pruebas_configs/5_PRUEBA_PHP/memory_stick_1.config 16
 
-./kernel_scheduler/bin/kernel_scheduler pruebas_configs/2_PRUEBA_PCP/kernel_scheduler.config PCP.prc
+./memory_stick/bin/memory_stick pruebas_configs/5_PRUEBA_PHP/memory_stick_2.config 16
 
-./io/bin/io pruebas_configs/2_PRUEBA_PCP/io.config SLEEP
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/5_PRUEBA_PHP/kernel_scheduler.config PHP.prc
 
-./cpu/bin/cpu pruebas_configs/2_PRUEBA_PCP/cpu.config 0
+./io/bin/io pruebas_configs/5_PRUEBA_PHP/io.config SLEEP
+
+./cpu/bin/cpu pruebas_configs/5_PRUEBA_PHP/cpu.config 0
