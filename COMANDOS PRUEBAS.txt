@@ -845,3 +845,47 @@ PRUEBA PHP
 ./io/bin/io pruebas_configs/5_PRUEBA_PHP/io.config SLEEP
 
 ./cpu/bin/cpu pruebas_configs/5_PRUEBA_PHP/cpu.config 0
+
+
+
+ARCHIVO .PRC CON PLANI_PRE_0  Y MEMORIA_PRE_0
+
+
+./kernel_memory/bin/kernel_memory pruebas_configs/6_ESTABILIDAD/kernel_memory.config
+
+./swap/bin/swap pruebas_configs/6_ESTABILIDAD/swap.config
+
+./memory_stick/bin/memory_stick pruebas_configs/6_ESTABILIDAD/memory_stick_1.config 128
+
+./memory_stick/bin/memory_stick pruebas_configs/6_ESTABILIDAD/memory_stick_2.config 128
+
+./memory_stick/bin/memory_stick pruebas_configs/6_ESTABILIDAD/memory_stick_3.config 128
+
+./memory_stick/bin/memory_stick pruebas_configs/6_ESTABILIDAD/memory_stick_4.config 128
+
+./kernel_scheduler/bin/kernel_scheduler pruebas_configs/6_ESTABILIDAD/kernel_scheduler.config ESTABILIDAD.prc
+
+./io/bin/io pruebas_configs/6_ESTABILIDAD/io.config SLEEP
+
+./io/bin/io pruebas_configs/6_ESTABILIDAD/io.config STDIN
+
+./io/bin/io pruebas_configs/6_ESTABILIDAD/io.config STDOUT
+
+./cpu/bin/cpu pruebas_configs/6_ESTABILIDAD/cpu.config 0
+
+./cpu/bin/cpu pruebas_configs/6_ESTABILIDAD/cpu.config 1
+
+./cpu/bin/cpu pruebas_configs/6_ESTABILIDAD/cpu.config 2
+
+
+
+
+
+find pruebas_configs/6_ESTABILIDAD -type f -name "*.config" \
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
+
+find pruebas_configs/6_ESTABILIDAD -type f -name "*.config" \
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.3.192/' {} +
+
+find pruebas_configs/6_ESTABILIDAD -type f -name "memory_stick_*.config" \
+  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.3.192/' {} +
