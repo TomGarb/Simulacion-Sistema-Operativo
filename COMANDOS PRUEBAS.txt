@@ -1,6 +1,184 @@
 # CuervosXeneizes - Comandos para Pruebas en VM
 -----------------------------------------------------------------------------
 
+
+
+
+
+
+
+
+
+
+
+Usá `192.168.1.75` como IP de Kernel Memory y Scheduler. La IP de PC2 (`192.168.1.234`) no se coloca en ningún config porque CPU e IO son clientes.
+
+Atención: PC3 (`192.168.3.68`) está en otra subred respecto de `192.168.1.x`. Antes de ejecutar, comprobá que exista comunicación entre ambas redes:
+
+```bash
+# Desde PC3
+ping -c 4 192.168.1.75
+
+# Desde esta PC
+ping -c 4 192.168.3.68
+```
+
+Si no responden, deben configurar enrutamiento entre ambas redes o conectar PC3 a la red `192.168.1.x`.
+
+## Esta PC — `192.168.1.75`
+
+Kernel Memory, Scheduler y Swap:
+
+```bash
+cd ~/tp-2026-1c-CuervosXeneizes
+
+find pruebas_configs -type f \
+  \( -name "kernel_scheduler.config" -o -name "swap.config" \) \
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.75/' {} +
+
+find pruebas_configs -type f -name "kernel_memory.config" \
+  -exec sed -i 's|^SCRIPTS_BASEPATH=.*|SCRIPTS_BASEPATH=plug-n-pray-pruebas|' {} +
+```
+
+Verificar:
+
+```bash
+grep -R -n "IP_KERNEL_MEMORY\|SCRIPTS_BASEPATH\|PUERTO_ESCUCHA" \
+  pruebas_configs/*/kernel_memory.config \
+  pruebas_configs/*/kernel_scheduler.config \
+  pruebas_configs/*/swap.config
+```
+
+Abrir puertos:
+
+```bash
+sudo ufw allow 8001/tcp
+sudo ufw allow 8003/tcp
+```
+
+## PC2 — CPU e IO — `192.168.1.234`
+
+CPU debe conectarse a Kernel Memory y Scheduler en `192.168.1.75`:
+
+```bash
+cd ~/tp-2026-1c-CuervosXeneizes
+
+find pruebas_configs -type f -name "cpu.config" \
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.75/' {} +
+
+find pruebas_configs -type f \
+  \( -name "cpu.config" -o -name "io.config" \) \
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.1.75/' {} +
+```
+
+Verificar:
+
+```bash
+grep -R -n "IP_KERNEL_MEMORY\|IP_KERNEL_SCHEDULER" \
+  pruebas_configs/*/cpu.config \
+  pruebas_configs/*/io.config
+```
+
+Probar conectividad:
+
+```bash
+ping -c 4 192.168.1.75
+nc -vz 192.168.1.75 8001
+nc -vz 192.168.1.75 8003
+```
+
+Los dos últimos comandos funcionan cuando Kernel Memory y Scheduler ya están ejecutándose.
+
+## PC3 — Memory Sticks — `192.168.3.68`
+
+Cada Memory Stick debe publicar `192.168.3.68` y conectarse a Kernel Memory en `192.168.1.75`:
+
+```bash
+cd ~/tp-2026-1c-CuervosXeneizes
+
+find pruebas_configs -type f -name "memory_stick_*.config" \
+  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.3.68/' {} +
+
+find pruebas_configs -type f -name "memory_stick_*.config" \
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.75/' {} +
+```
+
+Verificar:
+
+```bash
+grep -R -n "IP_ESCUCHA\|IP_KERNEL_MEMORY\|PUERTO_ESCUCHA" \
+  pruebas_configs/*/memory_stick_*.config
+```
+
+Abrir los puertos de los Sticks:
+
+```bash
+sudo ufw allow 8004:8007/tcp
+```
+
+Probar comunicación con Kernel Memory:
+
+```bash
+ping -c 4 192.168.1.75
+nc -vz 192.168.1.75 8001
+```
+
+## Valores finales esperados
+
+CPU:
+
+```properties
+IP_KERNEL_SCHEDULER=192.168.1.75
+PUERTO_KERNEL_SCHEDULER=8003
+IP_KERNEL_MEMORY=192.168.1.75
+PUERTO_KERNEL_MEMORY=8001
+```
+
+IO:
+
+```properties
+IP_KERNEL_SCHEDULER=192.168.1.75
+PUERTO_KERNEL_SCHEDULER=8003
+```
+
+Scheduler y Swap:
+
+```properties
+IP_KERNEL_MEMORY=192.168.1.75
+PUERTO_KERNEL_MEMORY=8001
+```
+
+Memory Sticks:
+
+```properties
+IP_ESCUCHA=192.168.3.68
+IP_KERNEL_MEMORY=192.168.1.75
+PUERTO_KERNEL_MEMORY=8001
+```
+
+Los puertos de cada Stick deben continuar diferentes: `8004`, `8005`, `8006` y `8007`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 La distribución propuesta en `COMANDOS PRUEBAS.txt` es válida:
 
 | PC | Módulos | Ejemplo de IP |
