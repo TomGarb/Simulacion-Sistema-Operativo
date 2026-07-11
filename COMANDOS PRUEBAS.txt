@@ -2,6 +2,20 @@
 -----------------------------------------------------------------------------
 
 
+cd ~/tp-2026-1c-CuervosXeneizes
+
+find pruebas_configs -type f -name "swap.config" \
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.24/' {} +
+
+sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.24/' \
+  swap/swap.config
+
+grep -R -n "IP_KERNEL_MEMORY\|PUERTO_KERNEL_MEMORY" \
+  pruebas_configs/*/swap.config \
+  swap/swap.config
+
+
+
 ## PC1 — `192.168.3.100` — CPU + Swap
 
 ```bash
