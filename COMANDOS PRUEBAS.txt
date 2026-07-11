@@ -1,4 +1,228 @@
 # CuervosXeneizes - Comandos para Pruebas en VM
+-----------------------------------------------------------------------------
+
+La distribución propuesta en `COMANDOS PRUEBAS.txt` es válida:
+
+| PC | Módulos | Ejemplo de IP |
+|---|---|---|
+| PC1 | Kernel Memory + Kernel Scheduler + Swap | `192.168.1.101` |
+| PC2 | CPU + IO | `192.168.1.102` |
+| PC3 | Memory Stick(s) | `192.168.1.103` |
+
+No copies literalmente esas IP: reemplazalas por las IP reales obtenidas con:
+
+```bash
+hostname -I
+ip -4 addr
+```
+
+Elegí en las tres PCs una IP perteneciente a la misma red. Por ejemplo, todas `192.168.1.x/24`. Probá que se vean entre sí:
+
+```bash
+ping IP_PC1
+ping IP_PC2
+ping IP_PC3
+```
+
+Si son máquinas virtuales ubicadas en PCs físicas distintas, usá adaptador de red en modo puente/bridged. El NAT tradicional normalmente impide que las demás PCs entren directamente a la VM.
+
+## Qué IP lleva cada configuración
+
+Suponiendo:
+
+```text
+IP_PC1=192.168.1.101
+IP_PC2=192.168.1.102
+IP_PC3=192.168.1.103
+```
+
+### PC1: Kernel Memory, Scheduler y Swap
+
+`kernel_memory.config`:
+
+```properties
+PUERTO_ESCUCHA=8001
+```
+
+Kernel Memory no necesita una IP de escucha en el config. El código escucha en todas las interfaces (`0.0.0.0`) mediante [conexion.c](D:/UTN/A2026/TPSO/tp-2026-1c-CuervosXeneizes/utils/src/conexion.c:13).
+
+`kernel_scheduler.config`:
+
+```properties
+IP_KERNEL_MEMORY=192.168.1.101
+PUERTO_KERNEL_MEMORY=8001
+PUERTO_ESCUCHA=8003
+```
+
+`swap.config`:
+
+```properties
+IP_KERNEL_MEMORY=192.168.1.101
+PUERTO_KERNEL_MEMORY=8001
+```
+
+### PC2: CPU e IO
+
+`cpu.config`:
+
+```properties
+IP_KERNEL_SCHEDULER=192.168.1.101
+PUERTO_KERNEL_SCHEDULER=8003
+
+IP_KERNEL_MEMORY=192.168.1.101
+PUERTO_KERNEL_MEMORY=8001
+```
+
+`io.config`:
+
+```properties
+IP_KERNEL_SCHEDULER=192.168.1.101
+PUERTO_KERNEL_SCHEDULER=8003
+```
+
+La IP de PC2 no aparece en esos configs porque CPU e IO son clientes: ellos inician conexiones, no publican servidores. `IP_PC2` solamente se usa para entrar por SSH/PuTTY.
+
+### PC3: Memory Sticks
+
+Cada `memory_stick_N.config` debe tener:
+
+```properties
+IP_ESCUCHA=192.168.1.103
+IP_KERNEL_MEMORY=192.168.1.101
+PUERTO_KERNEL_MEMORY=8001
+```
+
+Y un puerto diferente:
+
+```properties
+# memory_stick_1.config
+PUERTO_ESCUCHA=8004
+
+# memory_stick_2.config
+PUERTO_ESCUCHA=8005
+
+# memory_stick_3.config
+PUERTO_ESCUCHA=8006
+
+# memory_stick_4.config
+PUERTO_ESCUCHA=8007
+```
+
+`IP_ESCUCHA` es especialmente importante: el Stick se la informa a Kernel Memory, y después CPU y Kernel Memory usan esa dirección para conectarse al Stick. Esto está implementado en [memory_stick/src/conexiones.c](D:/UTN/A2026/TPSO/tp-2026-1c-CuervosXeneizes/memory_stick/src/conexiones.c:37). No puede quedar en `127.0.0.1`.
+
+## Comandos recomendados para cambiar los configs
+
+Estos comandos son más robustos que los actuales porque reemplazan cualquier IP previa, no solamente `127.0.0.1`.
+
+En PC1:
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+IP_PC1=192.168.1.101
+
+find pruebas_configs -type f \
+  \( -name "kernel_scheduler.config" -o -name "swap.config" \) \
+  -exec sed -i "s/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=$IP_PC1/" {} +
+```
+
+En PC2:
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+IP_PC1=192.168.1.101
+
+find pruebas_configs -type f -name "cpu.config" \
+  -exec sed -i "s/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=$IP_PC1/" {} +
+
+find pruebas_configs -type f \
+  \( -name "cpu.config" -o -name "io.config" \) \
+  -exec sed -i "s/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=$IP_PC1/" {} +
+```
+
+En PC3:
+
+```bash
+cd tp-2026-1c-CuervosXeneizes
+IP_PC1=192.168.1.101
+IP_PC3=192.168.1.103
+
+find pruebas_configs -type f -name "memory_stick_*.config" \
+  -exec sed -i "s/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=$IP_PC1/" {} +
+
+find pruebas_configs -type f -name "memory_stick_*.config" \
+  -exec sed -i "s/^IP_ESCUCHA=.*/IP_ESCUCHA=$IP_PC3/" {} +
+```
+
+Los configs de prueba ya tienen correctamente:
+
+```properties
+SCRIPTS_BASEPATH=plug-n-pray-pruebas
+```
+
+Eso corresponde a ejecutar los binarios desde la raíz del repositorio.
+
+## Puertos que deben estar abiertos
+
+En PC1:
+
+```bash
+sudo ufw allow 8001/tcp
+sudo ufw allow 8003/tcp
+```
+
+En PC3:
+
+```bash
+sudo ufw allow 8004:8007/tcp
+```
+
+Para SSH/PuTTY:
+
+```bash
+sudo ufw allow 22/tcp
+```
+
+PC2 no necesita puertos entrantes para los módulos del TP.
+
+Una vez levantados los servidores, verificá:
+
+```bash
+# Desde PC2
+nc -vz IP_PC1 8001
+nc -vz IP_PC1 8003
+
+# Desde PC1 y PC2
+nc -vz IP_PC3 8004
+nc -vz IP_PC3 8005
+nc -vz IP_PC3 8006
+nc -vz IP_PC3 8007
+```
+
+## Orden de arranque
+
+El orden correcto es:
+
+1. PC1: Kernel Memory.
+2. PC1: Swap.
+3. PC3: todos los Memory Sticks de la prueba.
+4. PC1: Kernel Scheduler.
+5. PC2: IO requeridas.
+6. PC2: CPU al final.
+
+La CPU va última porque al arrancar consulta la lista de Sticks a Kernel Memory y se conecta a cada uno.
+
+## Problemas que encontré en la documentación
+
+- [red-vms.md](D:/UTN/A2026/TPSO/tp-2026-1c-CuervosXeneizes/docs/pruebas/red-vms.md:13) propone una distribución diferente a [COMANDOS PRUEBAS.txt](D:/UTN/A2026/TPSO/tp-2026-1c-CuervosXeneizes/COMANDOS%20PRUEBAS.txt:9). Ambas pueden funcionar, pero no hay que mezclar sus IPs. Arriba seguí la distribución de `COMANDOS PRUEBAS.txt`.
+- `pruebas_configs/README.md` menciona `scripts/patch-test-ips.sh`, pero ese script no existe actualmente.
+- La sección “PRUEBA PHP” de `COMANDOS PRUEBAS.txt` usa por error los configs y comandos de `2_PRUEBA_PCP`; debería utilizar `5_PRUEBA_PHP`.
+- La “Prueba base parte 1” también parece tener el script equivocado: figura `MEMORIA_PRE_0.prc`, mientras la guía de pruebas indica primero `PLANI_PRE_0.prc`.
+- Hay un token de GitHub escrito directamente en `COMANDOS PRUEBAS.txt`. Deberían revocarlo inmediatamente y eliminarlo del archivo y del historial de Git.
+
+
+----------------------------------------------------------------------------
+
+
 
 ## CONFIGURACION DE RED
 
