@@ -3,7 +3,13 @@
 
 
 
+cd ~/tp-2026-1c-CuervosXeneizes
 
+sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.3.68/' \
+  pruebas_configs/1_PRUEBA_BASE/memory_stick_1.config
+
+sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.75/' \
+  pruebas_configs/1_PRUEBA_BASE/memory_stick_1.config
 
 
 
