@@ -43,8 +43,8 @@ Click derecho en la barra de la ventana -> Duplicate Session
 ## CREDENCIALES GIT EN LA VM
 
 ```
-user: TU_USUARIO_GITHUB
-pass: TU_PERSONAL_ACCESS_TOKEN
+user: TomGarb
+pass: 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
 ```
 
 No guardar el token real en el repo. Pegarlo solo cuando GitHub lo pida.
