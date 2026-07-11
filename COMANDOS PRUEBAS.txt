@@ -1,102 +1,115 @@
 # CuervosXeneizes - Comandos para Pruebas en VM
 -----------------------------------------------------------------------------
 
-## PC1 — `192.168.3.100` — CPU + Swap
+Distribución:
+
+- PC1 `192.168.3.201`: CPU + Swap
+- PC2 `192.168.3.103`: Kernel Memory + IO
+- PC3 `192.168.3.192`: Scheduler + Memory Sticks
+
+## PC1 — CPU + Swap
 
 ```bash
 cd ~/tp-2026-1c-CuervosXeneizes
 
 find pruebas_configs -type f -name "cpu.config" \
-  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.3.192/' {} +
 
 find pruebas_configs -type f -name "cpu.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find pruebas_configs -type f -name "swap.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find cpu -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.3.192/' {} +
 
 find cpu -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find swap -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
-
-grep -R -n "IP_KERNEL_SCHEDULER\|IP_KERNEL_MEMORY" \
-  pruebas_configs/*/cpu.config \
-  pruebas_configs/*/swap.config \
-  cpu/*.config \
-  swap/*.config
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 ```
 
-## PC2 — `192.168.1.242` — Kernel Memory + IO
+Verificar:
+
+```bash
+grep -R -n "IP_KERNEL_SCHEDULER\|IP_KERNEL_MEMORY" \
+  pruebas_configs/*/cpu.config \
+  pruebas_configs/*/swap.config
+```
+
+## PC2 — Kernel Memory + IO
 
 ```bash
 cd ~/tp-2026-1c-CuervosXeneizes
 
 find pruebas_configs -type f -name "io.config" \
-  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.3.192/' {} +
 
 find io -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_KERNEL_SCHEDULER=.*/IP_KERNEL_SCHEDULER=192.168.3.192/' {} +
 
 find pruebas_configs -type f -name "kernel_memory.config" \
   -exec sed -i 's|^SCRIPTS_BASEPATH=.*|SCRIPTS_BASEPATH=plug-n-pray-pruebas|' {} +
 
 sudo ufw allow 8001/tcp
+```
 
-grep -R -n "IP_KERNEL_SCHEDULER" \
-  pruebas_configs/*/io.config \
-  io/*.config
+Verificar:
+
+```bash
+grep -R -n "IP_KERNEL_SCHEDULER" pruebas_configs/*/io.config
 
 grep -R -n "PUERTO_ESCUCHA\|SCRIPTS_BASEPATH" \
   pruebas_configs/*/kernel_memory.config
 ```
 
-## PC3 — `192.168.1.73` — Scheduler + Memory Sticks
+## PC3 — Scheduler + Memory Sticks
 
 ```bash
 cd ~/tp-2026-1c-CuervosXeneizes
 
 find pruebas_configs -type f -name "kernel_scheduler.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find kernel_scheduler -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find pruebas_configs -type f -name "memory_stick_*.config" \
-  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.3.192/' {} +
 
 find pruebas_configs -type f -name "memory_stick_*.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 find memory_stick -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.1.73/' {} +
+  -exec sed -i 's/^IP_ESCUCHA=.*/IP_ESCUCHA=192.168.3.192/' {} +
 
 find memory_stick -maxdepth 1 -type f -name "*.config" \
-  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.1.242/' {} +
+  -exec sed -i 's/^IP_KERNEL_MEMORY=.*/IP_KERNEL_MEMORY=192.168.3.103/' {} +
 
 sudo ufw allow 8003/tcp
 sudo ufw allow 8004:8007/tcp
-
-grep -R -n "IP_KERNEL_MEMORY\|PUERTO_ESCUCHA" \
-  pruebas_configs/*/kernel_scheduler.config \
-  kernel_scheduler/*.config
-
-grep -R -n "IP_ESCUCHA\|IP_KERNEL_MEMORY\|PUERTO_ESCUCHA" \
-  pruebas_configs/*/memory_stick_*.config \
-  memory_stick/*.config
 ```
 
-Después detengan todos los módulos y reinicien en este orden: Kernel Memory, Swap, Sticks, Scheduler, IO y CPU. PC1 debe poder alcanzar la nueva IP de PC2:
+Verificar:
 
 ```bash
-ping -c 4 192.168.1.242
-nc -vz -w 3 192.168.1.242 8001
+grep -R -n "IP_KERNEL_MEMORY\|PUERTO_ESCUCHA" \
+  pruebas_configs/*/kernel_scheduler.config
+
+grep -R -n "IP_ESCUCHA\|IP_KERNEL_MEMORY\|PUERTO_ESCUCHA" \
+  pruebas_configs/*/memory_stick_*.config
 ```
 
+Orden de carga:
+
+1. PC2: Kernel Memory.
+2. PC1: Swap.
+3. PC3: Memory Sticks.
+4. PC3: Scheduler.
+5. PC2: IO.
+6. PC1: CPU.
 
 
 
